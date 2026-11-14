@@ -1,0 +1,12 @@
+h5py>=3.11
+numpy>=2.0
+scipy>=1.13
+rasterio>=1.4
+rio-cogeo>=5.3
+pyproj>=3.6
+shapely>=2.0
+scikit-learn>=1.5
+scikit-image>=0.24
+matplotlib>=3.9
+requests>=2.32
+pytest>=8.0

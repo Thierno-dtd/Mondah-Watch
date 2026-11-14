@@ -1,0 +1,27 @@
+# Raw NISAR products (~1.9 GB each) and everything derived from them
+data/raw/
+data/processed/
+data/reference/
+*.h5
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# Local secrets and databases
+.env
+.netrc
+*.sqlite3
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
