@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view
 from science.config import PROCESSED_DIR
 
 from . import analysis, layers, optical
-from .models import Acquisition, Alert, Validation, Zone
+from .models import Acquisition, Alert, PipelineRun, Validation, Zone
 
 ORDERING = {"confidence": "-confidence", "area": "-area_ha", "drop": "hv_drop_db", "id": "alert_id"}
 
@@ -287,3 +287,55 @@ def classification(request):
     if not p.exists():
         return JsonResponse({"available": False})
     return JsonResponse({"available": True, **json.loads(p.read_text())})
+
+
+def _run_json(run, with_log=False):
+    def dur(a, b):
+        return round((b - a).total_seconds(), 1) if a and b else None
+    return {
+        "id": run.pk, "trigger": run.trigger, "state": run.state, "started": run.started.isoformat(),
+        "finished": run.finished.isoformat() if run.finished else None, "seconds": dur(run.started, run.finished),
+        "analysis_dates": run.analysis_dates, "error": run.error,
+        "steps": [{"name": s.name, "state": s.state, "message": s.message, "products": s.products, "detail": s.detail,
+                   "started": s.started.isoformat() if s.started else None, "seconds": dur(s.started, s.finished),
+                   **({"log": s.log[-20000:]} if with_log else {})} for s in run.steps.all()],
+    }
+
+
+@api_view(["GET"])
+def pipeline_status(request):
+    from science import pipeline as pl
+    runs = list(PipelineRun.objects.prefetch_related("steps")[:15])
+    search_path = PROCESSED_DIR / "search.json"
+    return JsonResponse({
+        "credentials": pl.credentials(),
+        "running": any(r.state in ("queued", "running") for r in runs),
+        "latest": _run_json(runs[0], with_log=True) if runs else None,
+        "history": [_run_json(r) for r in runs],
+        "search": json.loads(search_path.read_text()) if search_path.exists() else None,
+        "steps": __import__("api.runner", fromlist=["STEPS"]).STEPS,
+    })
+
+
+@api_view(["POST"])
+def pipeline_search(request):
+    from django.utils import timezone
+
+    from science import pipeline as pl
+    try:
+        found = pl.search()
+    except Exception as e:
+        return _bad(f"Search failed: {type(e).__name__}: {e}", 502)
+    data = {"at": timezone.now().isoformat(), "products": found}
+    (PROCESSED_DIR / "search.json").write_text(json.dumps(data, indent=2))
+    return JsonResponse(data)
+
+
+@api_view(["POST"])
+def pipeline_run(request):
+    from . import runner
+    try:
+        run = runner.start_in_background("app")
+    except RuntimeError as e:
+        return _bad(str(e), 409)
+    return JsonResponse({"id": run.pk, "state": run.state}, status=202)

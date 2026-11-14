@@ -33,10 +33,14 @@ class Stack:
         return out
 
 
-def load_stack(root: Path = PROCESSED_DIR, suffix: str = "") -> Stack:
-    """Load every processed date. suffix="" for filtered, "_harmonized" after harmonisation."""
+def processed_dates(root: Path = PROCESSED_DIR) -> list[str]:
+    return sorted(p.name for p in Path(root).iterdir() if (p / "manifest.json").exists())
+
+
+def load_stack(root: Path = PROCESSED_DIR, suffix: str = "", dates: list[str] | None = None) -> Stack:
+    """Load processed dates (all by default). suffix="" for filtered, "_harmonized" after harmonisation."""
     root = Path(root)
-    dates = sorted(p.name for p in root.iterdir() if (p / "manifest.json").exists())
+    dates = sorted(dates) if dates else processed_dates(root)
     hh, hv, valid, manifests = {}, {}, {}, {}
     transform = epsg = None
     for d in dates:

@@ -82,9 +82,11 @@ def _sample(mask: np.ndarray, labels: np.ndarray, per_class: int, rng) -> np.nda
     return np.concatenate(idx)
 
 
-def run(out_dir: Path = PROCESSED_DIR, chunk_rows: int = 384) -> dict:
+def run(out_dir: Path = PROCESSED_DIR, chunk_rows: int = 384, dates: list[str] | None = None) -> dict:
     t0 = time.time()
-    stack = load_stack(out_dir, suffix="_harmonized")
+    if dates is None:
+        dates = json.loads((out_dir / "summary.json").read_text())["dates"]
+    stack = load_stack(out_dir, suffix="_harmonized", dates=dates)
     import rasterio
     with rasterio.open(REFERENCE_DIR / "worldcover_2021_20m.tif") as src:
         wc = src.read(1)

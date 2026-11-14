@@ -64,3 +64,34 @@ class Validation(models.Model):
 
     class Meta:
         ordering = ["-created"]
+
+
+class PipelineRun(models.Model):
+    STATES = [("queued", "Queued"), ("running", "Running"), ("done", "Done"), ("failed", "Failed")]
+    trigger = models.CharField(max_length=16, default="app")  # app | cli
+    state = models.CharField(max_length=16, choices=STATES, default="queued")
+    started = models.DateTimeField(auto_now_add=True)
+    finished = models.DateTimeField(null=True, blank=True)
+    analysis_dates = models.JSONField(default=list)
+    error = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-started"]
+
+
+class StepRun(models.Model):
+    STATES = [("pending", "Pending"), ("running", "Running"), ("done", "Done"), ("cached", "Cached"),
+              ("skipped", "Skipped"), ("failed", "Failed")]
+    run = models.ForeignKey(PipelineRun, on_delete=models.CASCADE, related_name="steps")
+    order = models.IntegerField()
+    name = models.CharField(max_length=32)
+    state = models.CharField(max_length=16, choices=STATES, default="pending")
+    started = models.DateTimeField(null=True, blank=True)
+    finished = models.DateTimeField(null=True, blank=True)
+    products = models.JSONField(default=list)
+    message = models.CharField(max_length=500, blank=True)
+    log = models.TextField(blank=True)
+    detail = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["order"]

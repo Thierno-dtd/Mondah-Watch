@@ -348,6 +348,26 @@ select:disabled { border-color: var(--g-200); color: var(--g-500); }
 .cm td.diag { font-weight: 800; background: var(--g-50); }
 .cm caption { caption-side: bottom; text-align: left; font-size: var(--fs-xs); color: var(--g-700); padding-top: 4px; }
 
+/* Pipeline */
+.tool-primary { background: var(--red); color: var(--paper); border-color: var(--red); }
+.tool-primary:hover:not(:disabled) { background: var(--red-ink); }
+.tool:disabled { opacity: 0.5; cursor: not-allowed; }
+.run-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-s); margin: 8px 0; flex-wrap: wrap; }
+.tag-red { background: var(--red); color: var(--paper); }
+.steps { list-style: none; margin: 0; padding: 0; border-top: var(--line-ink); }
+.step { display: grid; grid-template-columns: 14px 92px 64px 56px 1fr auto; gap: 8px; align-items: baseline; padding: 6px 4px; border-bottom: var(--line); font-size: var(--fs-s); }
+.step-dot { width: 10px; height: 10px; border: 1.5px solid var(--ink); align-self: center; }
+.step-done .step-dot, .step-cached .step-dot { background: var(--ink); }
+.step-running .step-dot { background: var(--red); border-color: var(--red); }
+.step-failed .step-dot { background: var(--red); border-color: var(--red); }
+.step-skipped .step-dot { border-style: dashed; }
+.step-name { font-weight: 700; }
+.step-state { text-transform: uppercase; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.03em; }
+.step-failed .step-state { color: var(--red-ink); }
+.step-msg { color: var(--g-700); }
+.log { grid-column: 1 / -1; margin: 4px 0 0; max-height: 240px; overflow: auto; background: var(--ink); color: var(--paper); padding: 8px; font-size: 11px; white-space: pre-wrap; }
+.row-muted td, .row-muted th { color: var(--g-500); }
+
 @media (max-width: 1100px) {
   :root { --rail-left: 248px; --rail-right: 320px; }
   .alert-row { grid-template-columns: 78px minmax(0, 1fr) 40px 48px 36px; }

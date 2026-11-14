@@ -9,6 +9,7 @@ import { Dashboard } from "./components/Dashboard";
 import { AreaPanel, PointPanel, type AreaResult, type PointResult } from "./components/Inspect";
 import { kml as kmlToGeoJSON } from "@tmcw/togeojson";
 import { PAGES, Page, type PageKey } from "./components/Pages";
+import { Pipeline } from "./components/Pipeline";
 import { PenLine, Upload } from "lucide-react";
 import { fmt } from "./levels";
 import "./app.css";
@@ -26,11 +27,12 @@ function toGeometry(gj: GeoJSON.GeoJSON): GeoJSON.Geometry | null {
   return gj as GeoJSON.Geometry;
 }
 
-type View = "map" | "dashboard" | PageKey;
+type View = "map" | "dashboard" | "pipeline" | PageKey;
 
 function viewFromHash(): View {
   const h = window.location.hash;
   if (h.startsWith("#/dashboard")) return "dashboard";
+  if (h.startsWith("#/pipeline")) return "pipeline";
   const p = PAGES.find((x) => h.startsWith(`#/${x.key}`));
   return p ? p.key : "map";
 }
@@ -229,12 +231,14 @@ export default function App() {
         <nav aria-label="Sections" className="top-nav">
           <a href="#/map" aria-current={view === "map" ? "page" : undefined}>Map</a>
           <a href="#/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>Dashboard</a>
+          <a href="#/pipeline" aria-current={view === "pipeline" ? "page" : undefined}>Pipeline</a>
           {PAGES.map((p) => <a key={p.key} href={`#/${p.key}`} aria-current={view === p.key ? "page" : undefined}>{p.label}</a>)}
         </nav>
         <p className="top-tag num">NISAR L-band · track 94 · frame 88 · descending</p>
       </header>
 
-      {m && view !== "map" && view !== "dashboard" && <Page page={view} meta={m} />}
+      {m && view !== "map" && view !== "dashboard" && view !== "pipeline" && <Page page={view} meta={m} />}
+      {view === "pipeline" && <Pipeline />}
       {view === "dashboard" && (
         <Dashboard onZone={(slug) => { setFilters((f) => ({ ...f, zone: slug })); window.location.hash = "#/map"; }} />
       )}
