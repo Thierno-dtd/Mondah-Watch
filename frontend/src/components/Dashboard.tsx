@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ApiError, getJSON } from "../api";
 import { LEVEL_COLORS, LEVEL_THRESHOLDS, TYPE_LABELS, fmt, shortDate } from "../levels";
 import { Bars } from "./Inspect";
@@ -140,7 +140,7 @@ export function Dashboard({ onZone }: { onZone: (slug: string) => void }) {
 
         <Module title="Alert types and review" id="dt">
           <dl className="facts num">
-            {Object.entries(d.alert_types).map(([k, v]) => <><dt key={`t-${k}`}>{TYPE_LABELS[k] ?? k}</dt><dd key={`v-${k}`}>{v}</dd></>)}
+            {Object.entries(d.alert_types).map(([k, v]) => <Fragment key={k}><dt>{TYPE_LABELS[k] ?? k}</dt><dd>{v}</dd></Fragment>)}
             <dt>Candidate, not reviewed</dt><dd>{d.validation.candidate}</dd>
             <dt>Confirmed by a person</dt><dd>{d.validation.confirmed}</dd>
             <dt>Rejected</dt><dd>{d.validation.rejected}</dd>

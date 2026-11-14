@@ -19,8 +19,8 @@ from science.config import PROCESSED_DIR
 matplotlib.use("Agg")
 from matplotlib import colormaps  # noqa: E402
 
-ALERT_COLOR = (229, 72, 77)      # the single alert colour, also used in the UI
-RECENT_COLOR = (229, 72, 77, 110)
+ALERT_COLOR = (230, 0, 18)      # the single alert colour, also used in the UI
+RECENT_COLOR = (230, 0, 18, 110)
 WATER_COLOR = (0, 0, 0, 0)
 
 PAIRS = {"12": (0, 1), "23": (1, 2), "13": (0, 2)}

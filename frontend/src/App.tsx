@@ -5,8 +5,29 @@ import { LayerPanel } from "./components/LayerPanel";
 import { Timeline } from "./components/Timeline";
 import { ComparePanel } from "./components/ComparePanel";
 import { AlertDetail, AlertPanel, type Filters, type SortKey } from "./components/AlertPanel";
+import { Dashboard } from "./components/Dashboard";
+import { AreaPanel, PointPanel, type AreaResult, type PointResult } from "./components/Inspect";
+import { kml as kmlToGeoJSON } from "@tmcw/togeojson";
+import { PenLine, Upload } from "lucide-react";
 import { fmt } from "./levels";
 import "./app.css";
+
+type Inspector = "alert" | "point" | "area";
+type Req<T> = { loading: boolean; error: string | null; data: T | null };
+const IDLE = { loading: false, error: null, data: null };
+
+function toGeometry(gj: GeoJSON.GeoJSON): GeoJSON.Geometry | null {
+  if (gj.type === "FeatureCollection") {
+    const gs = gj.features.map((f) => f.geometry).filter((g): g is GeoJSON.Geometry => !!g && (g.type === "Polygon" || g.type === "MultiPolygon"));
+    return gs.length ? { type: "GeometryCollection", geometries: gs } : null;
+  }
+  if (gj.type === "Feature") return gj.geometry;
+  return gj as GeoJSON.Geometry;
+}
+
+function viewFromHash(): "map" | "dashboard" {
+  return window.location.hash.startsWith("#/dashboard") ? "dashboard" : "map";
+}
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ok"; data: T };
 
@@ -44,6 +65,65 @@ export default function App() {
   const [cursor, setCursor] = useState<{ lon: number; lat: number } | null>(null);
   const [zoom, setZoom] = useState(0);
   const [tileError, setTileError] = useState<string | null>(null);
+  const [view, setView] = useState<"map" | "dashboard">(viewFromHash());
+  const [inspector, setInspector] = useState<Inspector>("alert");
+  const [drawing, setDrawing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [pointAt, setPointAt] = useState<{ lon: number; lat: number } | null>(null);
+  const [pointReq, setPointReq] = useState<Req<PointResult>>(IDLE);
+  const [areaReq, setAreaReq] = useState<Req<AreaResult>>(IDLE);
+  const [areaName, setAreaName] = useState("");
+  const [areaGeom, setAreaGeom] = useState<GeoJSON.Geometry | null>(null);
+
+  useEffect(() => {
+    const onHash = () => setView(viewFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const inspectPoint = useCallback((lon: number, lat: number) => {
+    setPointAt({ lon, lat });
+    setInspector("point");
+    setPointReq({ loading: true, error: null, data: null });
+    getJSON<PointResult>(`/api/point?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`)
+      .then((d) => setPointReq({ loading: false, error: null, data: d }))
+      .catch((e) => setPointReq({ loading: false, error: e instanceof ApiError ? e.message : String(e), data: null }));
+  }, []);
+
+  const analyse = useCallback((gj: GeoJSON.GeoJSON, name: string) => {
+    setInspector("area");
+    setAreaName(name);
+    setAreaGeom(toGeometry(gj));
+    setAreaReq({ loading: true, error: null, data: null });
+    fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(gj) })
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({ error: "The API did not answer. Is the backend running on port 8000?" }));
+        if (!r.ok) throw new Error(body.error ?? `The API answered ${r.status}.`);
+        setAreaReq({ loading: false, error: null, data: body as AreaResult });
+      })
+      .catch((e) => setAreaReq({ loading: false, error: e instanceof Error ? e.message : String(e), data: null }));
+  }, []);
+
+  const readFile = useCallback(async (file: File) => {
+    const name = file.name.toLowerCase();
+    try {
+      const text = await file.text();
+      let gj: GeoJSON.GeoJSON;
+      if (name.endsWith(".kml")) {
+        gj = kmlToGeoJSON(new DOMParser().parseFromString(text, "text/xml")) as GeoJSON.GeoJSON;
+      } else if (name.endsWith(".geojson") || name.endsWith(".json")) {
+        gj = JSON.parse(text);
+      } else {
+        throw new Error("Use a .geojson, .json or .kml file (KMZ archives are not read).");
+      }
+      analyse(gj, file.name);
+    } catch (e) {
+      setInspector("area");
+      setAreaName(file.name);
+      setAreaGeom(null);
+      setAreaReq({ loading: false, error: e instanceof SyntaxError ? "The file is not valid JSON." : (e as Error).message, data: null });
+    }
+  }, [analyse]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -97,6 +177,7 @@ export default function App() {
 
   const select = useCallback((id: string, zoomTo: boolean) => {
     setSelectedId(id);
+    setInspector("alert");
     const f = byId.get(id);
     if (zoomTo && f) setFocus({ id, bbox: featureBbox(f) });
   }, [byId]);
@@ -107,8 +188,8 @@ export default function App() {
   }, [byId]);
 
   useEffect(() => {
-    if (selectedId) window.history.replaceState(null, "", `#alert=${selectedId}`);
-  }, [selectedId]);
+    if (selectedId && view === "map") window.history.replaceState(null, "", `#alert=${selectedId}`);
+  }, [selectedId, view]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -136,16 +217,20 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app ${view === "dashboard" ? "is-dash" : ""}`}>
       <header className="top">
         <h1 className="brand cond">Mondah Watch</h1>
         <nav aria-label="Sections" className="top-nav">
-          <a href="#" aria-current="page">Map</a>
+          <a href="#/map" aria-current={view === "map" ? "page" : undefined}>Map</a>
+          <a href="#/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>Dashboard</a>
         </nav>
         <p className="top-tag num">NISAR L-band · track 94 · frame 88 · descending</p>
       </header>
 
-      <aside className="rail rail-left" aria-label="Layers and dates">
+      {view === "dashboard" && (
+        <Dashboard onZone={(slug) => { setFilters((f) => ({ ...f, zone: slug })); window.location.hash = "#/map"; }} />
+      )}
+      <aside className="rail rail-left" aria-label="Layers and dates" hidden={view === "dashboard"}>
         {m ? (
           <>
             <LayerPanel layers={m.layers} layer={layer} onLayer={setLayer} opacity={opacity} onOpacity={setOpacity} pairs={m.pairs} pair={pair} onPair={setPair} />
@@ -166,7 +251,21 @@ export default function App() {
         )}
       </aside>
 
-      <main className="map-area">
+      <main className="map-area" hidden={view === "dashboard"}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragOver(true); } }}
+        onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver(false); }}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) readFile(f); }}>
+        <div className="map-tools" role="toolbar" aria-label="Area analysis">
+          <button className={`tool ${drawing ? "is-on" : ""}`} aria-pressed={drawing} onClick={() => setDrawing((d) => !d)}>
+            <PenLine size={14} strokeWidth={1.5} />{drawing ? "Drawing…" : "Draw area"}
+          </button>
+          <label className="tool">
+            <Upload size={14} strokeWidth={1.5} />Load GeoJSON or KML
+            <input type="file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" className="sr-only"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
+          </label>
+        </div>
+        {dragOver && <div className="drop-zone" aria-hidden="true">Drop a GeoJSON or KML file to analyse its polygons</div>}
         {m && (
           <MapView
             bbox={m.bbox}
@@ -182,19 +281,31 @@ export default function App() {
             onZoom={setZoom}
             onTileError={setTileError}
             seamLabels={secondary ? [before, after] : null}
+            drawing={drawing}
+            onMapClick={(lon, lat) => inspectPoint(lon, lat)}
+            onDrawn={(poly) => { setDrawing(false); analyse(poly, "Drawn polygon"); }}
+            onDrawCancel={() => setDrawing(false)}
+            analysis={inspector === "area" ? areaGeom : null}
+            inspectPoint={inspector === "point" ? pointAt : null}
           />
         )}
         {tileError && <p className="map-error" role="alert">{tileError}</p>}
       </main>
 
-      <aside className="rail rail-right" aria-label="Alerts">
+      <aside className="rail rail-right" aria-label="Alerts" hidden={view === "dashboard"}>
         <AlertPanel alerts={alerts} zones={zones} sort={sort} onSort={setSort} filters={filters} onFilters={setFilters} selectedId={selectedId} onSelect={select} loading={alertsLoading} error={alertsError} zonesError={zonesError} onRetry={() => setReload((r) => r + 1)} />
-        <AlertDetail alert={selected} zones={zones} onZoom={() => selected && setFocus({ id: selected.properties.id, bbox: featureBbox(selected) })} />
+        {inspector === "point" ? (
+          <PointPanel data={pointReq.data} loading={pointReq.loading} error={pointReq.error} onClose={() => setInspector("alert")} />
+        ) : inspector === "area" ? (
+          <AreaPanel data={areaReq.data} loading={areaReq.loading} error={areaReq.error} name={areaName} onClose={() => setInspector("alert")} onAlert={(id) => select(id, true)} />
+        ) : (
+          <AlertDetail alert={selected} zones={zones} onZoom={() => selected && setFocus({ id: selected.properties.id, bbox: featureBbox(selected) })} />
+        )}
       </aside>
 
       <footer className="status num" aria-live="off">
         <span>{cursor ? `${fmt(cursor.lat, 5)}° N  ${fmt(cursor.lon, 5)}° E` : coarse ? "Tap the map for coordinates" : "Move over the map for coordinates"}</span>
-        <span>zoom {fmt(zoom, 1)}</span>
+        {view === "map" && <span>zoom {fmt(zoom, 1)}</span>}
         <span>{spec ? `${spec.label}${spec.kind === "date" ? ` · ${compareOn ? `${before} | ${after}` : date}` : ""}` : ""}</span>
         <span className="status-right">Candidate changes from radar only. Not validated in the field.</span>
       </footer>

@@ -21,7 +21,34 @@ type Props = {
   onZoom: (z: number) => void;
   onTileError: (msg: string | null) => void;
   seamLabels: [string, string] | null;
+  drawing: boolean;
+  onMapClick: (lon: number, lat: number) => void;
+  onDrawn: (poly: GeoJSON.Polygon) => void;
+  onDrawCancel: () => void;
+  analysis: GeoJSON.Geometry | null;
+  inspectPoint: { lon: number; lat: number } | null;
 };
+
+const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+
+function draftData(v: [number, number][]): GeoJSON.FeatureCollection {
+  const feats: GeoJSON.Feature[] = v.map((c) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: c } }));
+  if (v.length > 1) feats.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: v.length > 2 ? [...v, v[0]] : v } });
+  return { type: "FeatureCollection", features: feats };
+}
+
+function geomBbox(g: GeoJSON.Geometry): [number, number, number, number] {
+  let b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  const walk = (c: unknown): void => {
+    if (Array.isArray(c) && typeof c[0] === "number") {
+      const [x, y] = c as number[];
+      b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)];
+    } else if (Array.isArray(c)) c.forEach(walk);
+  };
+  if (g.type === "GeometryCollection") g.geometries.forEach((x) => walk((x as GeoJSON.Polygon).coordinates));
+  else walk((g as GeoJSON.Polygon).coordinates);
+  return b;
+}
 
 const BASE_ATTR =
   '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · NISAR L2 GCOV: NASA/JPL, ISRO, ASF DAAC · WorldCover 2021: ESA';
@@ -77,6 +104,18 @@ function centroids(alerts: AlertFeature[]): GeoJSON.FeatureCollection<GeoJSON.Po
   };
 }
 
+function addOverlays(map: MLMap) {
+  map.addSource("analysis", { type: "geojson", data: EMPTY });
+  map.addLayer({ id: "analysis-line", type: "line", source: "analysis", paint: { "line-color": "#111111", "line-width": 2.5 } });
+  map.addLayer({ id: "analysis-halo", type: "line", source: "analysis", paint: { "line-color": "#ffffff", "line-width": 1, "line-offset": -2 } });
+  map.addSource("draft", { type: "geojson", data: EMPTY });
+  map.addLayer({ id: "draft-line", type: "line", source: "draft", filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": "#e60012", "line-width": 2, "line-dasharray": [2, 1] } });
+  map.addLayer({ id: "draft-pt", type: "circle", source: "draft", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-color": "#e60012", "circle-stroke-width": 2 } });
+  map.addSource("inspect", { type: "geojson", data: EMPTY });
+  map.addLayer({ id: "inspect-pt", type: "circle", source: "inspect", paint: { "circle-radius": 7, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#111111", "circle-stroke-width": 2.5 } });
+  map.addLayer({ id: "inspect-dot", type: "circle", source: "inspect", paint: { "circle-radius": 1.5, "circle-color": "#111111" } });
+}
+
 function addPoints(map: MLMap) {
   map.addSource("alert-points", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "id" });
   map.addLayer({
@@ -104,6 +143,7 @@ export function MapView(p: Props) {
   const ready = loaded.a;
   const [seam, setSeam] = useState(50);
   const prevSel = useRef<string | null>(null);
+  const draft = useRef<[number, number][]>([]);
   const cb = useRef(p);
   cb.current = p;
 
@@ -131,6 +171,7 @@ export function MapView(p: Props) {
 
     const onLoad = (m: MLMap) => () => {
       addPoints(m);
+      addOverlays(m);
       for (const id of ["alerts-point", "alerts-fill"]) {
         m.on("click", id, (e) => {
           const f = e.features?.[0];
@@ -141,7 +182,21 @@ export function MapView(p: Props) {
       }
       m.on("mousemove", (e) => cb.current.onCursor({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
       m.on("mouseout", () => cb.current.onCursor(null));
-      m.on("click", (e) => cb.current.onCursor({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
+      m.on("click", (e) => {
+        cb.current.onCursor({ lon: e.lngLat.lng, lat: e.lngLat.lat });
+        if (cb.current.drawing) {
+          draft.current = [...draft.current, [e.lngLat.lng, e.lngLat.lat]];
+          for (const mm of [maps.current.a, maps.current.b]) (mm?.getSource("draft") as GeoJSONSource | undefined)?.setData(draftData(draft.current));
+          return;
+        }
+        const hit = m.queryRenderedFeatures(e.point, { layers: ["alerts-point", "alerts-fill"].filter((l) => m.getLayer(l)) });
+        if (hit.length === 0) cb.current.onMapClick(e.lngLat.lng, e.lngLat.lat);
+      });
+      m.on("dblclick", (e) => {
+        if (!cb.current.drawing) return;
+        e.preventDefault();
+        finishDraw();
+      });
       m.on("error", (e) => {
         const src = (e as unknown as { sourceId?: string }).sourceId;
         if (src === "radar") cb.current.onTileError("Radar tiles failed to load from the API.");
@@ -158,6 +213,37 @@ export function MapView(p: Props) {
       maps.current = { a: null, b: null };
     };
   }, []);
+
+  function setDraft(v: [number, number][]) {
+    draft.current = v;
+    for (const m of [maps.current.a, maps.current.b]) (m?.getSource("draft") as GeoJSONSource | undefined)?.setData(draftData(v));
+  }
+
+  function finishDraw() {
+    const v = draft.current.filter((c, i, arr) => i === 0 || c[0] !== arr[i - 1][0] || c[1] !== arr[i - 1][1]);
+    if (v.length < 3) return;
+    setDraft([]);
+    cb.current.onDrawn({ type: "Polygon", coordinates: [[...v, v[0]]] });
+  }
+
+  useEffect(() => {
+    const { a, b } = maps.current;
+    for (const m of [a, b]) {
+      if (!m) continue;
+      if (p.drawing) { m.doubleClickZoom.disable(); m.getCanvas().style.cursor = "crosshair"; }
+      else { m.doubleClickZoom.enable(); m.getCanvas().style.cursor = ""; }
+    }
+    if (!p.drawing) { setDraft([]); return; }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") { setDraft([]); cb.current.onDrawCancel(); }
+      else if (e.key === "Enter") finishDraw();
+      else if (e.key === "Backspace") setDraft(draft.current.slice(0, -1));
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [p.drawing, loaded.a]);
 
   const live = (): MLMap[] => {
     const { a, b } = maps.current;
@@ -198,6 +284,23 @@ export function MapView(p: Props) {
     }
     prevSel.current = p.selectedId;
   }, [loaded.a, loaded.b, p.selectedId, p.alerts]);
+
+  useEffect(() => {
+    const data: GeoJSON.FeatureCollection = p.analysis ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: p.analysis }] } : EMPTY;
+    for (const m of live()) (m.getSource("analysis") as GeoJSONSource).setData(data);
+    const a = maps.current.a;
+    if (p.analysis && a && loaded.a) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      a.fitBounds(geomBbox(p.analysis) as maplibregl.LngLatBoundsLike, { padding: 80, maxZoom: 14, duration: reduce ? 0 : 700 });
+    }
+  }, [loaded.a, loaded.b, p.analysis]);
+
+  useEffect(() => {
+    const data: GeoJSON.FeatureCollection = p.inspectPoint
+      ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.inspectPoint.lon, p.inspectPoint.lat] } }] }
+      : EMPTY;
+    for (const m of live()) (m.getSource("inspect") as GeoJSONSource).setData(data);
+  }, [loaded.a, loaded.b, p.inspectPoint]);
 
   useEffect(() => {
     const a = maps.current.a;
@@ -265,6 +368,12 @@ export function MapView(p: Props) {
         </div>
       )}
       {!ready && <div className="map-loading" role="status">Loading map…</div>}
+      {p.drawing && (
+        <div className="draw-help" role="status">
+          Click to add corners. Double-click or Enter to finish, Backspace to undo, Escape to cancel.
+          <button className="btn-primary" onClick={finishDraw}>Finish</button>
+        </div>
+      )}
     </div>
   );
 }

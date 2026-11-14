@@ -6,7 +6,7 @@ from rest_framework.decorators import api_view
 
 from science.config import PROCESSED_DIR
 
-from . import layers
+from . import analysis, layers
 from .models import Acquisition, Alert, Zone
 
 ORDERING = {"confidence": "-confidence", "area": "-area_ha", "drop": "hv_drop_db", "id": "alert_id"}
@@ -121,3 +121,87 @@ def tile(request, layer, key, z, x, y):
     resp = HttpResponse(png, content_type="image/png")
     resp["Cache-Control"] = "public, max-age=3600"
     return resp
+
+
+def _bad(msg, status=400):
+    return JsonResponse({"error": msg}, status=status)
+
+
+@api_view(["GET"])
+def point(request):
+    try:
+        lon, lat = float(request.GET["lon"]), float(request.GET["lat"])
+    except (KeyError, ValueError):
+        return _bad("Give lon and lat as decimal degrees.")
+    try:
+        out = analysis.point(lon, lat)
+    except analysis.AnalysisError as e:
+        return _bad(str(e), 422)
+    from shapely.geometry import Point, shape as shp
+    pt = Point(lon, lat)
+    out["zones"] = [z.slug for z in Zone.objects.all() if shp(z.geometry).contains(pt)]
+    return JsonResponse(out)
+
+
+@api_view(["POST"])
+def analyze(request):
+    try:
+        out = analysis.polygon(request.data)
+    except analysis.AnalysisError as e:
+        return _bad(str(e), 422)
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        return _bad(f"Could not read the geometry: {e}")
+    from shapely.geometry import shape as shp
+    from shapely.ops import unary_union
+    payload = request.data
+    feats = payload.get("features") if payload.get("type") == "FeatureCollection" else [payload if payload.get("type") == "Feature" else {"geometry": payload}]
+    g = unary_union([shp(f["geometry"]) for f in feats if f.get("geometry")])
+    hits = [a for a in Alert.objects.prefetch_related("zones") if shp(a.geometry).intersects(g)]
+    out["alerts"] = [{"id": a.alert_id, "area_ha": a.area_ha, "confidence": a.confidence, "type": a.type} for a in hits]
+    return JsonResponse(out)
+
+
+_STATS_CACHE: dict = {}
+
+
+@api_view(["GET"])
+def stats(request):
+    key = (PROCESSED_DIR / "summary.json").stat().st_mtime
+    if _STATS_CACHE.get("key") != key:
+        zones_out = []
+        for z in Zone.objects.order_by("name"):
+            try:
+                a = analysis.polygon(z.geometry)
+            except analysis.AnalysisError as e:
+                zones_out.append({"slug": z.slug, "name": z.name, "error": str(e)})
+                continue
+            qs = z.alerts.all()
+            zones_out.append({
+                "slug": z.slug, "name": z.name, "derived": z.derived, "area_km2": z.area_km2,
+                "persistent_change_ha": a["persistent_change_ha"], "recent_change_ha": a["recent_change_ha"],
+                "valid_ha": a["valid_ha"], "water_ha": a["water_ha"], "worldcover_ha": a["worldcover_ha"],
+                "classification_ha": a.get("classification_ha"),
+                "alerts": {"count": qs.count(), "area_ha": round(sum(x.area_ha for x in qs), 2),
+                           "high": qs.filter(confidence__gte=0.7).count(),
+                           "medium": qs.filter(confidence__gte=0.4, confidence__lt=0.7).count(),
+                           "low": qs.filter(confidence__lt=0.4).count()},
+            })
+        summary = _summary()
+        confs = list(Alert.objects.values_list("confidence", flat=True))
+        hist = [0] * 10
+        for c in confs:
+            hist[min(int(c * 10), 9)] += 1
+        types = {t: Alert.objects.filter(type=t).count() for t, _ in Alert.TYPES}
+        _STATS_CACHE.update(key=key, data={
+            "zones": zones_out,
+            "study_area": {"persistent_change_ha": summary.get("persistent_area_ha"),
+                           "recent_change_ha": summary.get("recent_area_ha"),
+                           "valid_km2": summary.get("valid_area_km2"), "water_km2": summary.get("water_area_km2")},
+            "periods": {"persistent": summary.get("dates", [None])[:2], "recent": summary.get("dates", [None])[1:]},
+            "confidence_histogram": {"bins": [round(i / 10, 1) for i in range(11)], "counts": hist},
+            "alert_types": types,
+            "validation": {v: Alert.objects.filter(status=v).count() for v in ("candidate", "confirmed", "rejected", "uncertain")},
+        })
+    data = dict(_STATS_CACHE["data"])
+    data["validation"] = {v: Alert.objects.filter(status=v).count() for v in ("candidate", "confirmed", "rejected", "uncertain")}
+    return JsonResponse(data)
