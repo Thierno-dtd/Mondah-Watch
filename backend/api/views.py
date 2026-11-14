@@ -66,6 +66,9 @@ def meta(request):
                                                   "roads", "params")},
         "bbox": [9.2, 0.1, 9.8, 0.8],
         "alert_color": "#%02x%02x%02x" % layers.ALERT_COLOR,
+        "known_passes": [{k: p[k] for k in ("date", "stage", "polarization", "usable", "reason", "local")}
+                         for p in (json.loads((PROCESSED_DIR / "search.json").read_text())["products"]
+                                   if (PROCESSED_DIR / "search.json").exists() else [])],
     })
 
 
@@ -339,3 +342,67 @@ def pipeline_run(request):
     except RuntimeError as e:
         return _bad(str(e), 409)
     return JsonResponse({"id": run.pk, "state": run.state}, status=202)
+
+
+def _scenario(request):
+    from science.pressure import HORIZONS, Scenario
+    g = request.GET
+    h = g.get("h", "0")
+    days = HORIZONS.get(h, None) if not h.isdigit() else int(h)
+    if days is None:
+        raise ValueError(f"unknown horizon {h}")
+    return Scenario(days, float(g.get("i", 1.0)), float(g.get("s", 0.0))).validate()
+
+
+@api_view(["GET"])
+def scenario_meta(request):
+    from science import pressure
+    if not (PROCESSED_DIR / "classification.tif").exists():
+        return JsonResponse({"available": False, "reason": "The classification has not been run; built-up land is unknown."})
+    return JsonResponse({"available": True, **pressure.meta()})
+
+
+@api_view(["GET"])
+def scenario_stats(request):
+    from science import pressure
+    try:
+        return JsonResponse(pressure.stats(_scenario(request)))
+    except ValueError as e:
+        return _bad(str(e))
+
+
+@api_view(["GET"])
+def scenario_grid(request):
+    from science import pressure
+    try:
+        return JsonResponse(pressure.grid_points(_scenario(request)))
+    except ValueError as e:
+        return _bad(str(e))
+
+
+def scenario_image(request):
+    import io
+
+    import numpy as np
+    from matplotlib import colormaps
+    from PIL import Image
+
+    from science import pressure
+    try:
+        sc = _scenario(request)
+    except ValueError as e:
+        return _bad(str(e))
+    p = pressure.index(sc)
+    cmap = colormaps["BuPu"]
+    rgba = (cmap(0.15 + 0.85 * np.nan_to_num(p, nan=0)) * 255).astype(np.uint8)
+    rgba[..., 3] = np.where(np.isfinite(p), 215, 0)
+    if request.GET.get("hatch", "1") == "1":
+        yy, xx = np.mgrid[0:p.shape[0], 0:p.shape[1]]
+        line = ((xx + yy) % 7 == 0) & np.isfinite(p)
+        rgba[line, :3] = (17, 17, 17)
+        rgba[line, 3] = 235
+    buf = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buf, "PNG")
+    resp = HttpResponse(buf.getvalue(), content_type="image/png")
+    resp["Cache-Control"] = "public, max-age=600"
+    return resp

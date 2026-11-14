@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, CircleHelp, X } from "lucide-react";
 import { ApiError, getJSON, type AlertFeature } from "../api";
 import { fmt, shortDate } from "../levels";
@@ -49,10 +49,53 @@ function Side({ title, set, pick, onPick, bbox, poly }: {
   );
 }
 
+function OpticSwipe({ before, after, bbox, poly }: { before: Scene; after: Scene; bbox: [number, number, number, number]; poly: AlertFeature["geometry"] }) {
+  const [x, setX] = useState(50);
+  const box = useRef<HTMLDivElement>(null);
+  const [x0, y0, x1, y1] = bbox;
+  const rings = poly.type === "Polygon" ? [poly.coordinates[0]] : poly.coordinates.map((p) => p[0]);
+  const path = rings.map((r) => r.map(([a, b], i) => `${i ? "L" : "M"}${((a - x0) / (x1 - x0)) * 100},${((y1 - b) / (y1 - y0)) * 100}`).join(" ") + "Z").join(" ");
+  function drag(e: React.PointerEvent) {
+    const el = box.current;
+    if (!el) return;
+    const set = (cx: number) => { const r = el.getBoundingClientRect(); setX(Math.min(100, Math.max(0, ((cx - r.left) / r.width) * 100))); };
+    set(e.clientX);
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    const move = (ev: PointerEvent) => set(ev.clientX);
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  function key(e: React.KeyboardEvent) {
+    const st = e.shiftKey ? 10 : 2;
+    if (e.key === "ArrowLeft") setX((v) => Math.max(0, v - st));
+    else if (e.key === "ArrowRight") setX((v) => Math.min(100, v + st));
+    else if (e.key === "Home" || e.key === "Escape") setX(50);
+    else return;
+    e.preventDefault();
+  }
+  return (
+    <div>
+      <div className="optic-swipe" ref={box} onPointerDown={drag}>
+        <img src={before.url} alt={`Before: ${before.sensor_label}, ${before.date}`} draggable={false} />
+        <img src={after.url} alt={`After: ${after.sensor_label}, ${after.date}`} draggable={false} style={{ clipPath: `inset(0 0 0 ${x}%)` }} />
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={path} /></svg>
+        <span className="optic-tag num" style={{ left: 6 }}>{shortDate(before.date)}</span>
+        <span className="optic-tag num" style={{ right: 6 }}>{shortDate(after.date)}</span>
+        <div className="optic-seam" style={{ left: `${x}%` }}>
+          <button role="slider" aria-label="Optical before and after divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x)} onKeyDown={key} />
+        </div>
+      </div>
+      <p className="optic-meta num">Drag or use the arrow keys; Home recentres. Left: {before.sensor_label}. Right: {after.sensor_label}.</p>
+    </div>
+  );
+}
+
 export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (a: AlertFeature) => void }) {
   const id = alert.properties.id;
   const [opt, setOpt] = useState<{ loading: boolean; error: string | null; data: Optical | null }>({ loading: true, error: null, data: null });
   const [pick, setPick] = useState<[number, number]>([0, 0]);
+  const [view, setView] = useState<"pair" | "swipe">("pair");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -90,8 +133,17 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
       <h3 className="sub">Optical check, NASA HLS via GIBS</h3>
       {opt.loading && <p className="empty" role="status">Searching cloud-free HLS scenes around both radar periods (about 10 s the first time)…</p>}
       {opt.error && <p className="flag" role="alert">{opt.error}</p>}
+      {opt.data && opt.data.before.scenes[pick[0]] && opt.data.after.scenes[pick[1]] && (
+        <div className="seg seg-xs" role="radiogroup" aria-label="Optical view">
+          <button role="radio" aria-checked={view === "pair"} className={view === "pair" ? "is-on" : ""} onClick={() => setView("pair")}>Side by side</button>
+          <button role="radio" aria-checked={view === "swipe"} className={view === "swipe" ? "is-on" : ""} onClick={() => setView("swipe")}>Swipe</button>
+        </div>
+      )}
+      {opt.data && view === "swipe" && opt.data.before.scenes[pick[0]] && opt.data.after.scenes[pick[1]] && (
+        <OpticSwipe before={opt.data.before.scenes[pick[0]]} after={opt.data.after.scenes[pick[1]]} bbox={opt.data.bbox} poly={alert.geometry} />
+      )}
       {opt.data && (
-        <div className="optic-pair">
+        <div className="optic-pair" hidden={view === "swipe"}>
           <Side title="Before" set={opt.data.before} pick={pick[0]} onPick={(i) => setPick([i, pick[1]])} bbox={opt.data.bbox} poly={alert.geometry} />
           <Side title="After" set={opt.data.after} pick={pick[1]} onPick={(i) => setPick([pick[0], i])} bbox={opt.data.bbox} poly={alert.geometry} />
         </div>

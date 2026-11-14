@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import maplibregl, { type Map as MLMap, type RasterTileSource, type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
+import maplibregl, { type Map as MLMap, type RasterTileSource, type GeoJSONSource, type ImageSource, type StyleSpecification } from "maplibre-gl";
+import { MapboxOverlay } from "@deck.gl/mapbox";
+import { ColumnLayer } from "@deck.gl/layers";
 import type { AlertFeature, ZoneCollection } from "../api";
 import { tileUrl } from "../api";
 import { LEVEL_COLORS, LEVEL_THRESHOLDS } from "../levels";
@@ -27,7 +29,34 @@ type Props = {
   onDrawCancel: () => void;
   analysis: GeoJSON.Geometry | null;
   inspectPoint: { lon: number; lat: number } | null;
+  swipe: { orientation: "vertical" | "horizontal"; resetKey: number };
+  scenario: { url: string; corners: number[][]; hatch: boolean } | null;
+  columns: { points: [number, number, number][]; cellM: number } | null;
+  threeD: boolean;
+  showAlerts: boolean;
 };
+
+export const BUPU = ["#f7fcfd", "#e0ecf4", "#bfd3e6", "#9ebcda", "#8c96c6", "#8c6bb1", "#88419d", "#810f7c", "#4d004b"];
+
+function bupu(v: number): [number, number, number] {
+  const t = Math.min(1, Math.max(0, 0.15 + 0.85 * v)) * (BUPU.length - 1);
+  const i = Math.min(BUPU.length - 2, Math.floor(t));
+  const f = t - i;
+  const a = BUPU[i], b = BUPU[i + 1];
+  const c = (h: string, k: number) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
+  return [0, 1, 2].map((k) => Math.round(c(a, k) + (c(b, k) - c(a, k)) * f)) as [number, number, number];
+}
+
+function hatchImage(): ImageData {
+  const n = 12;
+  const data = new Uint8ClampedArray(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const on = (x + y) % n < 2;
+    const i = (y * n + x) * 4;
+    data[i] = 17; data[i + 1] = 17; data[i + 2] = 17; data[i + 3] = on ? 150 : 0;
+  }
+  return new ImageData(data, n, n);
+}
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -144,6 +173,7 @@ export function MapView(p: Props) {
   const [seam, setSeam] = useState(50);
   const prevSel = useRef<string | null>(null);
   const draft = useRef<[number, number][]>([]);
+  const overlay = useRef<MapboxOverlay | null>(null);
   const cb = useRef(p);
   cb.current = p;
 
@@ -172,6 +202,7 @@ export function MapView(p: Props) {
     const onLoad = (m: MLMap) => () => {
       addPoints(m);
       addOverlays(m);
+      if (!m.hasImage("hatch")) m.addImage("hatch", hatchImage());
       for (const id of ["alerts-point", "alerts-fill"]) {
         m.on("click", id, (e) => {
           const f = e.features?.[0];
@@ -207,6 +238,9 @@ export function MapView(p: Props) {
     b.once("style.load", onLoad(b));
     a.on("zoom", () => cb.current.onZoom(a.getZoom()));
     a.once("style.load", () => cb.current.onZoom(a.getZoom()));
+    const ov = new MapboxOverlay({ interleaved: false, layers: [] });
+    a.addControl(ov as unknown as maplibregl.IControl);
+    overlay.current = ov;
     return () => {
       a.remove();
       b.remove();
@@ -315,12 +349,70 @@ export function MapView(p: Props) {
     requestAnimationFrame(() => { a.resize(); b.resize(); });
   }, [p.secondary !== null]);
 
+  useEffect(() => { setSeam(50); }, [p.swipe.resetKey, p.swipe.orientation]);
+
+  useEffect(() => {
+    for (const m of live()) {
+      for (const id of ["alerts-fill", "alerts-line", "alerts-point"]) if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", p.showAlerts ? "visible" : "none");
+    }
+  }, [loaded.a, loaded.b, p.showAlerts]);
+
+  useEffect(() => {
+    const a = maps.current.a;
+    if (!a || !loaded.a) return;
+    const sc = p.scenario;
+    const src = a.getSource("scenario") as ImageSource | undefined;
+    if (!sc) {
+      for (const id of ["scenario-img", "scenario-hatch"]) if (a.getLayer(id)) a.removeLayer(id);
+      for (const id of ["scenario", "scenario-area"]) if (a.getSource(id)) a.removeSource(id);
+      return;
+    }
+    const coords = sc.corners as [[number, number], [number, number], [number, number], [number, number]];
+    if (src) src.updateImage({ url: sc.url, coordinates: coords });
+    else {
+      a.addSource("scenario", { type: "image", url: sc.url, coordinates: coords });
+      a.addLayer({ id: "scenario-img", type: "raster", source: "scenario", paint: { "raster-opacity": 0.92, "raster-fade-duration": 0, "raster-resampling": "nearest" } }, "zones-line");
+      a.addSource("scenario-area", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] } } });
+      a.addLayer({ id: "scenario-hatch", type: "fill", source: "scenario-area", paint: { "fill-pattern": "hatch", "fill-opacity": 0.55 } }, "zones-line");
+    }
+    a.setLayoutProperty("scenario-hatch", "visibility", sc.hatch ? "visible" : "none");
+  }, [loaded.a, p.scenario?.url, p.scenario?.hatch]);
+
+  useEffect(() => {
+    const a = maps.current.a;
+    const ov = overlay.current;
+    if (!a || !ov || !loaded.a) return;
+    const layers = [];
+    if (p.threeD && p.columns) {
+      layers.push(new ColumnLayer<[number, number, number]>({
+        id: "scenario-columns", data: p.columns.points, diskResolution: 4, angle: 45,
+        radius: p.columns.cellM * 0.5, extruded: true, elevationScale: 1,
+        getPosition: (d) => [d[0], d[1]], getElevation: (d) => d[2] * 2500,
+        getFillColor: (d) => [...bupu(d[2]), 235] as [number, number, number, number],
+        material: { ambient: 0.6, diffuse: 0.5, shininess: 8 }, pickable: false,
+      }));
+    }
+    if (p.threeD && p.showAlerts) {
+      layers.push(new ColumnLayer<AlertFeature>({
+        id: "alert-columns", data: p.alerts, diskResolution: 12, radius: 90, extruded: true,
+        getPosition: (d) => [d.properties.lon, d.properties.lat], getElevation: (d) => Math.abs(d.properties.hv_drop_db) * 900,
+        getFillColor: [17, 17, 17, 255], getLineColor: [255, 255, 255, 255], pickable: true,
+        onClick: (info) => { if (info.object) cb.current.onSelect(info.object.properties.id); },
+      }));
+    }
+    ov.setProps({ layers });
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (p.threeD) { a.dragRotate.enable(); a.easeTo({ pitch: 55, bearing: -18, duration: reduce ? 0 : 900 }); }
+    else { a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 600 }); a.dragRotate.disable(); }
+  }, [loaded.a, p.threeD, p.columns, p.alerts, p.showAlerts]);
+
   const comparing = p.secondary !== null;
+  const vertical = p.swipe.orientation === "vertical";
 
   function onSeamKey(e: React.KeyboardEvent) {
     const step = e.shiftKey ? 10 : 2;
-    if (e.key === "ArrowLeft") setSeam((s) => Math.max(0, s - step));
-    else if (e.key === "ArrowRight") setSeam((s) => Math.min(100, s + step));
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") setSeam((s) => Math.max(0, s - step));
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown") setSeam((s) => Math.min(100, s + step));
     else if (e.key === "Home") setSeam(0);
     else if (e.key === "End") setSeam(100);
     else return;
@@ -333,9 +425,11 @@ export function MapView(p: Props) {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
-      setSeam(Math.min(100, Math.max(0, ((ev.clientX - r.left) / r.width) * 100)));
+      const v = vertical ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height;
+      setSeam(Math.min(100, Math.max(0, v * 100)));
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+    window.addEventListener("pointercancel", up);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
@@ -346,17 +440,18 @@ export function MapView(p: Props) {
       <div
         ref={bRef}
         className="map-canvas map-after"
-        style={{ clipPath: comparing ? `inset(0 0 0 ${seam}%)` : "inset(0 0 0 100%)", pointerEvents: comparing ? "auto" : "none" }}
+        style={{ clipPath: comparing ? (vertical ? `inset(0 0 0 ${seam}%)` : `inset(${seam}% 0 0 0)`) : "inset(0 0 0 100%)", pointerEvents: comparing ? "auto" : "none" }}
         aria-hidden={!comparing}
       />
       {comparing && p.seamLabels && (
-        <div className="seam" style={{ left: `${seam}%` }}>
+        <div className={`seam ${vertical ? "seam-v" : "seam-h"}`} style={vertical ? { left: `${seam}%` } : { top: `${seam}%` }}>
           <span className="seam-tag seam-left num">{shortDate(p.seamLabels[0])}</span>
           <div
             className="seam-handle"
             role="slider"
             tabIndex={0}
             aria-label="Before and after divider"
+            aria-orientation={vertical ? "horizontal" : "vertical"}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(seam)}

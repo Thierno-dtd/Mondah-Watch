@@ -79,7 +79,12 @@ function Method({ meta, c }: { meta: Meta; c: Classif | null }) {
         </>
       ) : <p>The classification has not been run on this installation.</p>}
       <h2>7. Validation by people</h2>
-      <p>Each alert can be checked against the closest cloud-free NASA HLS optical scenes (Sentinel-2 and Landsat, harmonised) before and after, and marked confirmed, rejected or uncertain. The estimated precision is confirmed / (confirmed + rejected) with a Wilson 95% interval. Only alerts confirmed this way may be called confirmed change.</p>
+      <p>Each alert can be checked against the closest cloud-free NASA HLS optical scenes (Sentinel-2 and Landsat, harmonised) before and after, side by side or with a swipe divider, and marked confirmed, rejected or uncertain. The estimated precision is confirmed / (confirmed + rejected) with a Wilson 95% interval. Only alerts confirmed this way may be called confirmed change.</p>
+      <h2>8. Temporal explorer</h2>
+      <p><strong>Historical comparison</strong> shows two real acquisitions with a divider that can be dragged across the map, vertically or horizontally; both sides are independent map layers kept in sync. Only acquired dates can be chosen; other NISAR passes on the track are listed with the reason they are not processed. Nothing is interpolated between dates. <strong>Current observation</strong> is the latest processed acquisition.</p>
+      <p><strong>Future scenario</strong> is not a forecast. It shows an exploratory exposure index for forest and mangrove cells of 100 m:</p>
+      <p className="num"><code>P = clip( I × [0.4·exp(−d_road/λ_road) + 0.3·exp(−d_built/λ_built) + 0.3·exp(−d_change/λ_change)], 0, 1 )</code></p>
+      <p>with λ = λ0 + s × h / 30 (λ0 = 1000 m for roads and built-up land, 500 m for detected change). d_road comes from OpenStreetMap, d_built from the radar classification, d_change from the persistent changes detected here. The user sets the horizon h (7 days to 12 months), a hypothetical intensity I and a hypothetical spread s of human influence. Weights and λ0 are exploratory choices, not fitted to data. The scenario is computed on request and never stored, so it cannot change alerts, statistics or exports. Its output is an area of forest exposed above an index level under the assumptions, never hectares of predicted loss.</p>
     </>
   );
 }
@@ -99,7 +104,7 @@ function Limits({ meta }: { meta: Meta }) {
         <li><strong>Imperfect classification.</strong> The land-cover map is trained on WorldCover 2021, which has its own errors and predates the radar. Built-up and low vegetation are often confused.</li>
         <li><strong>Candidates, not confirmed deforestation.</strong> Every alert is a candidate until a person confirms it. The estimated precision on the dashboard covers only the alerts that were reviewed, which are not a random sample unless chosen at random.</li>
         <li><strong>Zones.</strong> Boundaries come from OpenStreetMap and are not official. The urban fringe is a 3 km band derived from the Libreville boundary, not an administrative unit.</li>
-        <li><strong>Pressure index.</strong> Where shown, it is exploratory, with its formula visible. It is not a prediction.</li>
+        <li><strong>Future scenario.</strong> The pressure index is exploratory: its weights and distances are chosen, not fitted, and it describes exposure, not loss. Three dates cannot support a forecast; horizons longer than the 120 observed days are flagged. Scenarios are never stored and never feed alerts or statistics.</li>
       </ul>
     </>
   );

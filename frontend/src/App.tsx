@@ -2,16 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, getJSON, type AlertFeature, type Meta, type ZoneCollection } from "./api";
 import { MapView, type RadarView } from "./components/MapView";
 import { LayerPanel } from "./components/LayerPanel";
-import { Timeline } from "./components/Timeline";
-import { ComparePanel } from "./components/ComparePanel";
 import { AlertDetail, AlertPanel, type Filters, type SortKey } from "./components/AlertPanel";
 import { Dashboard } from "./components/Dashboard";
 import { AreaPanel, PointPanel, type AreaResult, type PointResult } from "./components/Inspect";
 import { kml as kmlToGeoJSON } from "@tmcw/togeojson";
 import { PAGES, Page, type PageKey } from "./components/Pages";
 import { Pipeline } from "./components/Pipeline";
+import { CurrentPanel, HistoricalPanel, ModeBar, SCENARIO_DEFAULT, ScenarioPanel, scenarioQuery, type Mode, type ScenarioMeta, type ScenarioState } from "./components/Explorer";
+import { Columns2, Expand, Rows2, Shrink, RotateCcw } from "lucide-react";
 import { PenLine, Upload } from "lucide-react";
-import { fmt } from "./levels";
+import { fmt, shortDate } from "./levels";
 import "./app.css";
 
 type Inspector = "alert" | "point" | "area";
@@ -82,6 +82,32 @@ export default function App() {
   const [areaReq, setAreaReq] = useState<Req<AreaResult>>(IDLE);
   const [areaName, setAreaName] = useState("");
   const [areaGeom, setAreaGeom] = useState<GeoJSON.Geometry | null>(null);
+  const [mode, setMode] = useState<Mode>("current");
+  const [swipeDir, setSwipeDir] = useState<"vertical" | "horizontal">("vertical");
+  const [swipeReset, setSwipeReset] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [scn, setScn] = useState<ScenarioState>(SCENARIO_DEFAULT);
+  const [scnMeta, setScnMeta] = useState<ScenarioMeta | null>(null);
+  const [columns, setColumns] = useState<{ points: [number, number, number][]; cellM: number } | null>(null);
+
+  useEffect(() => {
+    const onFs = () => setFullscreen(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "future" || scnMeta) return;
+    getJSON<ScenarioMeta>("/api/scenario/meta").then(setScnMeta).catch((e) => setScnMeta({ available: false, reason: String(e.message ?? e) }));
+  }, [mode, scnMeta]);
+
+  useEffect(() => {
+    if (mode !== "future" || !scn.threeD || !scnMeta?.available) { setColumns(null); return; }
+    const ac = new AbortController();
+    getJSON<{ points: [number, number, number][]; cell_m: number }>(`/api/scenario/grid?${scenarioQuery(scn)}`, ac.signal)
+      .then((g) => setColumns({ points: g.points, cellM: g.cell_m })).catch(() => setColumns(null));
+    return () => ac.abort();
+  }, [mode, scn.threeD, scn.horizon, scn.intensity, scn.spread, scnMeta?.available]);
 
   useEffect(() => {
     const onHash = () => setView(viewFromHash());
@@ -157,6 +183,9 @@ export default function App() {
   }, [reload]);
 
   const m = meta.state === "ok" ? meta.data : null;
+  const latest = m?.acquisitions[m.acquisitions.length - 1]?.date ?? "";
+  useEffect(() => { setCompareOn(mode === "historical"); setPlaying(false); }, [mode]);
+  useEffect(() => { if (mode === "historical" && m && m.layers[layer]?.kind !== "date") setLayer("hv"); }, [mode, layer, m]);
   const spec = m?.layers[layer];
   const dateLayer = spec?.kind === "date";
   const dates = m?.acquisitions.map((a) => a.date) ?? [];
@@ -175,10 +204,22 @@ export default function App() {
     if (!spec) return { layer: "hv", key: date || "2026-07-02" };
     if (spec.kind === "pair") return { layer, key: pair };
     if (spec.kind === "static") return { layer, key: "all" };
-    return { layer, key: compareOn ? before : date };
-  }, [spec, layer, pair, date, compareOn, before]);
+    if (mode === "historical") return { layer, key: before };
+    if (mode === "current" || mode === "future") return { layer, key: latest || date };
+    return { layer, key: date };
+  }, [spec, layer, pair, date, before, mode, latest]);
 
-  const secondary: RadarView | null = compareOn && dateLayer ? { layer, key: after } : null;
+  const secondary: RadarView | null = mode === "historical" && dateLayer ? { layer, key: after } : null;
+  const scenarioOverlay = mode === "future" && scnMeta?.available && scnMeta.corners
+    ? { url: `${window.location.origin}/api/scenario/image.png?${scenarioQuery(scn)}&hatch=${scn.hatch ? 1 : 0}`, corners: scnMeta.corners, hatch: false } : null;
+  const modeLabel = mode === "future"
+    ? `+${{ "7d": "7 days", "15d": "15 days", "1m": "1 month", "3m": "3 months", "6m": "6 months", "12m": "12 months" }[scn.horizon]} after ${shortDate(latest)} · exploratory, not a prediction`
+    : mode === "historical" ? `${shortDate(before)} | ${shortDate(after)}` : `${shortDate(latest)}, latest acquisition`;
+
+  function toggleFullscreen() {
+    const el = document.querySelector(".map-area") as HTMLElement | null;
+    if (!document.fullscreenElement) el?.requestFullscreen?.(); else document.exitFullscreen?.();
+  }
 
   const byId = useMemo(() => new Map(alerts.map((a) => [a.properties.id, a])), [alerts]);
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
@@ -246,9 +287,9 @@ export default function App() {
         {m ? (
           <>
             <LayerPanel layers={m.layers} layer={layer} onLayer={setLayer} opacity={opacity} onOpacity={setOpacity} pairs={m.pairs} pair={pair} onPair={setPair} />
-            <Timeline acquisitions={m.acquisitions} date={compareOn ? before : date} onDate={(d) => (compareOn ? setBefore(d) : setDate(d))} playing={playing} onPlay={setPlaying} enabled={!!dateLayer && !compareOn}
-              disabledReason={compareOn ? "Dates are set in Compare while the swipe is on." : "This layer does not depend on a single date."} />
-            <ComparePanel acquisitions={m.acquisitions} on={compareOn} onToggle={(v) => { setCompareOn(v); setPlaying(false); }} before={before} after={after} onBefore={setBefore} onAfter={setAfter} enabled={!!dateLayer} />
+            {mode === "historical" && <HistoricalPanel meta={m} known={m.known_passes ?? []} before={before} after={after} onBefore={setBefore} onAfter={setAfter} />}
+            {mode === "current" && <CurrentPanel meta={m} />}
+            {mode === "future" && <ScenarioPanel meta={scnMeta} state={scn} onState={setScn} lastDate={latest} />}
             <section className="module module-quiet" aria-label="Processing summary">
               <dl className="mini num">
                 <dt>Harmonised on</dt><dd>{fmt(m.summary.harmonisation.stable_area_km2, 0)} km² stable forest</dd>
@@ -267,6 +308,7 @@ export default function App() {
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragOver(true); } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver(false); }}
         onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) readFile(f); }}>
+        {m && <ModeBar mode={mode} onMode={setMode} label={modeLabel} />}
         <div className="map-tools" role="toolbar" aria-label="Area analysis">
           <button className={`tool ${drawing ? "is-on" : ""}`} aria-pressed={drawing} onClick={() => setDrawing((d) => !d)}>
             <PenLine size={14} strokeWidth={1.5} />{drawing ? "Drawing…" : "Draw area"}
@@ -276,6 +318,17 @@ export default function App() {
             <input type="file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" className="sr-only"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
           </label>
+          {mode === "historical" && (
+            <>
+              <button className="tool" onClick={() => setSwipeDir((d) => (d === "vertical" ? "horizontal" : "vertical"))} aria-label={`Divider orientation: ${swipeDir}. Switch`}>
+                {swipeDir === "vertical" ? <Columns2 size={14} strokeWidth={1.5} /> : <Rows2 size={14} strokeWidth={1.5} />}{swipeDir === "vertical" ? "Side by side" : "Top / bottom"}
+              </button>
+              <button className="tool" onClick={() => setSwipeReset((r) => r + 1)}><RotateCcw size={14} strokeWidth={1.5} />Centre divider</button>
+            </>
+          )}
+          <button className="tool" onClick={toggleFullscreen} aria-pressed={fullscreen}>
+            {fullscreen ? <Shrink size={14} strokeWidth={1.5} /> : <Expand size={14} strokeWidth={1.5} />}{fullscreen ? "Exit full screen" : "Full screen"}
+          </button>
         </div>
         {dragOver && <div className="drop-zone" aria-hidden="true">Drop a GeoJSON or KML file to analyse its polygons</div>}
         {m && (
@@ -283,7 +336,7 @@ export default function App() {
             bbox={m.bbox}
             primary={primary}
             secondary={secondary}
-            opacity={opacity}
+            opacity={mode === "future" ? Math.min(opacity, 0.55) : opacity}
             alerts={alerts}
             zones={zones}
             selectedId={selectedId}
@@ -299,6 +352,11 @@ export default function App() {
             onDrawCancel={() => setDrawing(false)}
             analysis={inspector === "area" ? areaGeom : null}
             inspectPoint={inspector === "point" ? pointAt : null}
+            swipe={{ orientation: swipeDir, resetKey: swipeReset }}
+            scenario={scenarioOverlay}
+            columns={columns}
+            threeD={mode === "future" && scn.threeD}
+            showAlerts={mode !== "future" || scn.showAlerts}
           />
         )}
         {tileError && <p className="map-error" role="alert">{tileError}</p>}
@@ -319,7 +377,7 @@ export default function App() {
       <footer className="status num" aria-live="off">
         <span hidden={view !== "map"}>{cursor ? `${fmt(cursor.lat, 5)}° N  ${fmt(cursor.lon, 5)}° E` : coarse ? "Tap the map for coordinates" : "Move over the map for coordinates"}</span>
         {view === "map" && <span>zoom {fmt(zoom, 1)}</span>}
-        <span hidden={view !== "map"}>{spec ? `${spec.label}${spec.kind === "date" ? ` · ${compareOn ? `${before} | ${after}` : date}` : ""}` : ""}</span>
+        <span hidden={view !== "map"}>{spec ? `${spec.label}${spec.kind === "date" ? ` · ${mode === "historical" ? `${before} | ${after}` : latest}` : ""}` : ""}</span>
         <span className="status-right">Candidate changes from radar only. Not validated in the field.</span>
       </footer>
     </div>
