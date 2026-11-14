@@ -429,7 +429,7 @@ select:disabled { border-color: var(--g-200); color: var(--g-500); }
 }
 .ts-past { position: absolute; top: 30px; height: 3px; background: var(--ink); }
 .ts-future { position: absolute; top: 29px; height: 5px; background: repeating-linear-gradient(135deg, #4d004b 0 3px, #c9b8dc 3px 7px); }
-.ts-hz-band { position: absolute; top: 25px; height: 13px; background: repeating-linear-gradient(135deg, rgba(77, 0, 75, 0.55) 0 3px, rgba(77, 0, 75, 0.15) 3px 7px); transition: width 300ms cubic-bezier(.2, .8, .2, 1); }
+.ts-hz-band { position: absolute; top: 25px; height: 13px; background: repeating-linear-gradient(135deg, rgba(77, 0, 75, 0.55) 0 3px, rgba(77, 0, 75, 0.15) 3px 7px); transform-origin: left center; transition: transform 300ms cubic-bezier(.2, .8, .2, 1); }
 .ts-cap { position: absolute; top: 4px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
 .ts-cap-future { color: #4d004b; }
 .ts-today { position: absolute; top: 16px; transform: translateX(-50%); font-size: 10px; color: var(--g-700); border-left: 1px dashed var(--g-500); padding-left: 3px; height: 28px; }

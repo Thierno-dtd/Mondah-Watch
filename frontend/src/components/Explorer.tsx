@@ -316,7 +316,7 @@ export function TimeStrip({ acquisitions, mode, before, after, latest, today, ho
     <nav className="timestrip" aria-label="Time: real observations, latest observation and hypothetical future">
       <div className="ts-past" style={{ left: pct(0), width: `calc(${pct(PAST)} - ${pct(0)})` }} aria-hidden="true" />
       <div className="ts-future" style={{ left: pct(PAST), right: "4%" }} aria-hidden="true" />
-      {mode === "future" && <div className="ts-hz-band" style={{ left: pct(PAST), width: `calc(${pct(x(hzDate))} - ${pct(PAST)})` }} aria-hidden="true" />}
+      {mode === "future" && <div className="ts-hz-band" style={{ left: pct(PAST), right: "4%", transform: `scaleX(${((x(hzDate) - PAST) / (1 - PAST)).toFixed(4)})` }} aria-hidden="true" />}
       <span className="ts-cap ts-cap-past" style={{ left: pct(0) }}>Real observations</span>
       <span className="ts-cap ts-cap-future" style={{ left: pct(PAST + 0.09) }}>Hypothetical horizons, square-root time scale</span>
       {todayOffset > 0 && todayOffset <= 365 && (
