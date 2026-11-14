@@ -118,6 +118,25 @@ def render_tile(layer: str, key: str, z: int, x: int, y: int) -> bytes:
         return EMPTY_PNG
 
 
+def render_part(layer: str, key: str, bbox: tuple[float, float, float, float], size: int = 384) -> bytes:
+    """A georeferenced chip (WGS84 bbox) of a date layer, for side-by-side or swipe views."""
+    from rasterio.crs import CRS
+    spec = LAYERS[layer]
+    if spec["kind"] != "date" or "file" not in spec:
+        raise ValueError("chips are available for single-date layers")
+    path = PROCESSED_DIR / spec["file"].format(date=key)
+    if not path.exists():
+        raise FileNotFoundError(key)
+    with Reader(str(path)) as src:
+        img = src.part(bbox, dst_crs=CRS.from_epsg(4326), bounds_crs=CRS.from_epsg(4326),
+                       width=size, height=size, resampling_method="bilinear")
+    d = img.data[0].astype(np.float32)
+    v = (img.mask > 0) & np.isfinite(d)
+    rgba = (colormaps[spec["cmap"]](_scale(d, *spec["range"])) * 255).astype(np.uint8)
+    rgba[..., 3] = np.where(v, 255, 0)
+    return _encode(rgba)
+
+
 def legend(layer: str) -> dict:
     spec = LAYERS[layer]
     out = {k: v for k, v in spec.items() if k not in ("file", "files")}

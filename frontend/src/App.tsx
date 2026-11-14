@@ -8,7 +8,7 @@ import { AreaPanel, PointPanel, type AreaResult, type PointResult } from "./comp
 import { kml as kmlToGeoJSON } from "@tmcw/togeojson";
 import { PAGES, Page, type PageKey } from "./components/Pages";
 import { Pipeline } from "./components/Pipeline";
-import { CurrentPanel, HistoricalPanel, ModeBar, SCENARIO_DEFAULT, ScenarioPanel, scenarioQuery, type Mode, type ScenarioMeta, type ScenarioState } from "./components/Explorer";
+import { CurrentPanel, HistoricalPanel, MapLegend, ModeBar, SCENARIO_DEFAULT, ScenarioPanel, TimeStrip, scenarioQuery, type Mode, type ScenarioMeta, type ScenarioState } from "./components/Explorer";
 import { Columns2, Expand, Rows2, Shrink, RotateCcw } from "lucide-react";
 import { PenLine, Upload } from "lucide-react";
 import { fmt, shortDate } from "./levels";
@@ -211,7 +211,7 @@ export default function App() {
 
   const secondary: RadarView | null = mode === "historical" && dateLayer ? { layer, key: after } : null;
   const scenarioOverlay = mode === "future" && scnMeta?.available && scnMeta.corners
-    ? { url: `${window.location.origin}/api/scenario/image.png?${scenarioQuery(scn)}&hatch=${scn.hatch ? 1 : 0}`, corners: scnMeta.corners, hatch: false } : null;
+    ? { url: `${window.location.origin}/api/scenario/image.png?${scenarioQuery(scn)}&hatch=${scn.hatch ? 1 : 0}&view=${scn.view}`, corners: scnMeta.corners, hatch: false } : null;
   const modeLabel = mode === "future"
     ? `+${{ "7d": "7 days", "15d": "15 days", "1m": "1 month", "3m": "3 months", "6m": "6 months", "12m": "12 months" }[scn.horizon]} after ${shortDate(latest)} · exploratory, not a prediction`
     : mode === "historical" ? `${shortDate(before)} | ${shortDate(after)}` : `${shortDate(latest)}, latest acquisition`;
@@ -360,6 +360,23 @@ export default function App() {
           />
         )}
         {tileError && <p className="map-error" role="alert">{tileError}</p>}
+        {m && spec && (
+          <MapLegend mode={mode} layerLabel={spec.label} layerStops={spec.stops} layerRange={spec.range} layerUnit={spec.unit}
+            before={before} after={after} latest={latest} scn={scn} />
+        )}
+        {m && (
+          <TimeStrip acquisitions={m.acquisitions} mode={mode} before={before} after={after} latest={latest}
+            today={new Date().toISOString().slice(0, 10)} horizon={scn.horizon}
+            onPick={(p) => {
+              if (p.mode === "future") { setScn((s) => ({ ...s, horizon: p.horizon })); setMode("future"); }
+              else if (p.mode === "current") setMode("current");
+              else {
+                if (mode !== "historical") { setBefore(m.acquisitions[0].date); setAfter(p.date === m.acquisitions[0].date ? latest : p.date); }
+                else if (p.date < after) setBefore(p.date); else setAfter(p.date);
+                setMode("historical");
+              }
+            }} />
+        )}
       </main>
 
       <aside className="rail rail-right" aria-label="Alerts" hidden={view !== "map"}>

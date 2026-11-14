@@ -49,7 +49,9 @@ function Side({ title, set, pick, onPick, bbox, poly }: {
   );
 }
 
-function OpticSwipe({ before, after, bbox, poly }: { before: Scene; after: Scene; bbox: [number, number, number, number]; poly: AlertFeature["geometry"] }) {
+type Side = { url: string; label: string; date: string };
+
+function ImageSwipe({ left, right, bbox, poly }: { left: Side; right: Side; bbox: [number, number, number, number]; poly: AlertFeature["geometry"] }) {
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
   const [x0, y0, x1, y1] = bbox;
@@ -77,16 +79,18 @@ function OpticSwipe({ before, after, bbox, poly }: { before: Scene; after: Scene
   return (
     <div>
       <div className="optic-swipe" ref={box} onPointerDown={drag}>
-        <img src={before.url} alt={`Before: ${before.sensor_label}, ${before.date}`} draggable={false} />
-        <img src={after.url} alt={`After: ${after.sensor_label}, ${after.date}`} draggable={false} style={{ clipPath: `inset(0 0 0 ${x}%)` }} />
+        <img src={left.url} alt={`Left: ${left.label}, ${left.date}`} draggable={false} />
+        <img src={right.url} alt={`Right: ${right.label}, ${right.date}`} draggable={false} style={{ clipPath: `inset(0 0 0 ${x}%)` }} />
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={path} /></svg>
-        <span className="optic-tag num" style={{ left: 6 }}>{shortDate(before.date)}</span>
-        <span className="optic-tag num" style={{ right: 6 }}>{shortDate(after.date)}</span>
+        <span className="optic-tag num" style={{ left: 6 }}>{shortDate(left.date)}</span>
+        <span className="optic-tag num" style={{ right: 6 }}>{shortDate(right.date)}</span>
         <div className="optic-seam" style={{ left: `${x}%` }}>
-          <button role="slider" aria-label="Optical before and after divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x)} onKeyDown={key} />
+          <button role="slider" aria-label="Before and after divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x)} onKeyDown={key} />
         </div>
       </div>
-      <p className="optic-meta num">Drag or use the arrow keys; Home recentres. Left: {before.sensor_label}. Right: {after.sensor_label}.</p>
+      <p className="optic-meta num">
+        Drag or use the arrow keys. <button className="linkish" onClick={() => setX(50)}>Recentre</button> Left: {left.label}. Right: {right.label}. Two independent images, not a composite.
+      </p>
     </div>
   );
 }
@@ -96,6 +100,9 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
   const [opt, setOpt] = useState<{ loading: boolean; error: string | null; data: Optical | null }>({ loading: true, error: null, data: null });
   const [pick, setPick] = useState<[number, number]>([0, 0]);
   const [view, setView] = useState<"pair" | "swipe">("pair");
+  const [source, setSource] = useState<"radar" | "optical">("radar");
+  const dates = alert.properties.period;
+  const [radarDates, setRadarDates] = useState<[string, string]>([dates[0], dates[dates.length - 1]]);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -130,17 +137,43 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
 
   return (
     <div className="review">
-      <h3 className="sub">Optical check, NASA HLS via GIBS</h3>
+      <h3 className="sub">Investigation: radar and optical, before and after</h3>
       {opt.loading && <p className="empty" role="status">Searching cloud-free HLS scenes around both radar periods (about 10 s the first time)…</p>}
       {opt.error && <p className="flag" role="alert">{opt.error}</p>}
-      {opt.data && opt.data.before.scenes[pick[0]] && opt.data.after.scenes[pick[1]] && (
-        <div className="seg seg-xs" role="radiogroup" aria-label="Optical view">
-          <button role="radio" aria-checked={view === "pair"} className={view === "pair" ? "is-on" : ""} onClick={() => setView("pair")}>Side by side</button>
+      {opt.data && (
+        <div className="seg seg-xs" role="radiogroup" aria-label="Investigation view">
+          <button role="radio" aria-checked={view === "pair"} className={view === "pair" ? "is-on" : ""} onClick={() => setView("pair")}>Optical side by side</button>
           <button role="radio" aria-checked={view === "swipe"} className={view === "swipe" ? "is-on" : ""} onClick={() => setView("swipe")}>Swipe</button>
         </div>
       )}
-      {opt.data && view === "swipe" && opt.data.before.scenes[pick[0]] && opt.data.after.scenes[pick[1]] && (
-        <OpticSwipe before={opt.data.before.scenes[pick[0]]} after={opt.data.after.scenes[pick[1]]} bbox={opt.data.bbox} poly={alert.geometry} />
+      {opt.data && view === "swipe" && (
+        <>
+          <div className="seg seg-xs" role="radiogroup" aria-label="Swipe source">
+            <button role="radio" aria-checked={source === "radar"} className={source === "radar" ? "is-on" : ""} onClick={() => setSource("radar")}>Radar HV (NISAR)</button>
+            <button role="radio" aria-checked={source === "optical"} className={source === "optical" ? "is-on" : ""}
+              disabled={!opt.data.before.scenes[pick[0]] || !opt.data.after.scenes[pick[1]]} onClick={() => setSource("optical")}>Optical (HLS)</button>
+          </div>
+          {source === "radar" ? (
+            <>
+              <div className="compare-grid">
+                {(["Left", "Right"] as const).map((lab, i) => (
+                  <label key={lab}><span>{lab}</span>
+                    <select value={radarDates[i]} onChange={(e) => setRadarDates(i === 0 ? [e.target.value, radarDates[1]] : [radarDates[0], e.target.value])}>
+                      {dates.map((d) => <option key={d} value={d}>{shortDate(d)}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <ImageSwipe bbox={opt.data.bbox} poly={alert.geometry}
+                left={{ url: `/api/chip.png?layer=hv&date=${radarDates[0]}&bbox=${opt.data.bbox.join(",")}`, label: "NISAR HV, harmonised", date: radarDates[0] }}
+                right={{ url: `/api/chip.png?layer=hv&date=${radarDates[1]}&bbox=${opt.data.bbox.join(",")}`, label: "NISAR HV, harmonised", date: radarDates[1] }} />
+            </>
+          ) : opt.data.before.scenes[pick[0]] && opt.data.after.scenes[pick[1]] ? (
+            <ImageSwipe bbox={opt.data.bbox} poly={alert.geometry}
+              left={{ url: opt.data.before.scenes[pick[0]].url, label: opt.data.before.scenes[pick[0]].sensor_label, date: opt.data.before.scenes[pick[0]].date }}
+              right={{ url: opt.data.after.scenes[pick[1]].url, label: opt.data.after.scenes[pick[1]].sensor_label, date: opt.data.after.scenes[pick[1]].date }} />
+          ) : null}
+        </>
       )}
       {opt.data && (
         <div className="optic-pair" hidden={view === "swipe"}>

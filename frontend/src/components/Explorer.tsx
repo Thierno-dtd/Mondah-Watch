@@ -140,8 +140,14 @@ export function CurrentPanel({ meta }: { meta: Meta }) {
   );
 }
 
-export type ScenarioState = { horizon: string; intensity: number; spread: number; threeD: boolean; showAlerts: boolean; hatch: boolean };
-export const SCENARIO_DEFAULT: ScenarioState = { horizon: "3m", intensity: 1, spread: 100, threeD: false, showAlerts: true, hatch: true };
+export type ScenarioState = {
+  horizon: string; intensity: number; spread: number; threeD: boolean; showAlerts: boolean; hatch: boolean;
+  wr: number; wb: number; wc: number; view: "index" | "diff";
+};
+export const SCENARIO_DEFAULT: ScenarioState = {
+  horizon: "3m", intensity: 1, spread: 100, threeD: false, showAlerts: true, hatch: true, wr: 0.4, wb: 0.3, wc: 0.3, view: "index",
+};
+export const HORIZON_DAYS: Record<string, number> = { "7d": 7, "15d": 15, "1m": 30, "3m": 91, "6m": 182, "12m": 365 };
 const HORIZON_KEYS = ["7d", "15d", "1m", "3m", "6m", "12m"];
 const HORIZON_LABEL: Record<string, string> = { "7d": "7 days", "15d": "15 days", "1m": "1 month", "3m": "3 months", "6m": "6 months", "12m": "12 months" };
 
@@ -152,7 +158,7 @@ type ScenarioStats = {
 export type ScenarioMeta = { available: boolean; reason?: string; formula?: string; weights?: Record<string, number>; lambda0_m?: Record<string, number>; corners?: number[][]; horizons?: Record<string, number>; observed_span_days?: number; sources?: Record<string, string> };
 
 export function scenarioQuery(s: ScenarioState): string {
-  return `h=${s.horizon}&i=${s.intensity}&s=${s.spread}`;
+  return `h=${s.horizon}&i=${s.intensity}&s=${s.spread}&wr=${s.wr}&wb=${s.wb}&wc=${s.wc}`;
 }
 
 export function ScenarioPanel({ meta, state, onState, lastDate }: { meta: ScenarioMeta | null; state: ScenarioState; onState: (s: ScenarioState) => void; lastDate: string }) {
@@ -199,22 +205,29 @@ export function ScenarioPanel({ meta, state, onState, lastDate }: { meta: Scenar
         <output className="num">{state.spread} m / month</output>
       </label>
 
+      <div className="seg seg-xs" role="radiogroup" aria-label="Scenario display">
+        <button role="radio" aria-checked={state.view === "index"} className={state.view === "index" ? "is-on" : ""} onClick={() => set({ view: "index" })}>Scenario index</button>
+        <button role="radio" aria-checked={state.view === "diff"} className={state.view === "diff" ? "is-on" : ""} onClick={() => set({ view: "diff" })}>Change vs latest observation</button>
+      </div>
+
+      <details className="formula">
+        <summary>Scenario parameters (weights)</summary>
+        {([["wr", "Roads"], ["wb", "Built-up land"], ["wc", "Detected change"]] as const).map(([k, label]) => (
+          <label className="slider" key={k}>
+            <span>Weight of proximity to {label.toLowerCase()}</span>
+            <input type="range" min={0} max={1} step={0.05} value={state[k]} onChange={(e) => set({ [k]: Number(e.target.value) } as Partial<ScenarioState>)} />
+            <output className="num">{fmt(state[k], 2)}</output>
+          </label>
+        ))}
+        <p className="hint">Defaults 0.4, 0.3, 0.3 are exploratory choices, not fitted to data. Changing them also changes the reference map of the latest observation, so both sides of the comparison use the same weights.</p>
+      </details>
+
       <div className="toggles">
         <label className="switch"><input type="checkbox" checked={state.threeD} onChange={(e) => set({ threeD: e.target.checked })} /><Box size={13} strokeWidth={1.5} /><span>3D columns</span></label>
         <label className="switch"><input type="checkbox" checked={state.showAlerts} onChange={(e) => set({ showAlerts: e.target.checked })} /><span>Real alerts</span></label>
         <label className="switch"><input type="checkbox" checked={state.hatch} onChange={(e) => set({ hatch: e.target.checked })} /><span>Hatching</span></label>
       </div>
 
-      <div className="legend">
-        <p className="legend-q">Exposure index under the scenario, forest and mangrove cells of 100 m</p>
-        <div className="ramp-bar ramp-hatch" style={{ background: `repeating-linear-gradient(135deg, rgba(17,17,17,.45) 0 1.5px, transparent 1.5px 7px), linear-gradient(90deg, ${BUPU.slice(1).join(",")})` }} />
-        <div className="ramp-ticks num"><span>0</span><span>0.5</span><span>1</span></div>
-        <ul className="class-key">
-          <li><span className="swatch" style={{ background: "#808080" }} />Radar backscatter: real observation, {shortDate(lastDate)}</li>
-          <li><span className="swatch swatch-ink" />Alerts: real candidate changes (columns in 3D: |ΔHV|)</li>
-          <li><span className="swatch swatch-hypo" />Hatched purple: hypothetical scenario</li>
-        </ul>
-      </div>
 
       {err && <p className="flag" role="alert">{err}</p>}
       {st && (
@@ -239,5 +252,102 @@ export function ScenarioPanel({ meta, state, onState, lastDate }: { meta: Scenar
         </ul>
       </details>
     </Module>
+  );
+}
+
+
+const PUOR = ["#7f3b08", "#b35806", "#e08214", "#fdb863", "#f7f7f7", "#b2abd2", "#8073ac", "#542788", "#2d004b"];
+
+export function MapLegend({ mode, layerLabel, layerStops, layerRange, layerUnit, before, after, latest, scn }: {
+  mode: Mode; layerLabel: string; layerStops?: string[]; layerRange?: [number, number]; layerUnit: string;
+  before: string; after: string; latest: string; scn: ScenarioState;
+}) {
+  const ramp = layerStops ? `linear-gradient(90deg, ${layerStops.join(",")})` : undefined;
+  return (
+    <aside className={`maplegend ${mode === "future" ? "maplegend-hypo" : ""}`} aria-label="Map legend">
+      <p className="ml-title">{mode === "future" ? "Real data and hypothetical scenario" : "Real observations"}</p>
+      <div className="ml-row">
+        <span className="ml-key ml-real" aria-hidden="true" />
+        <span>
+          {mode === "historical" ? <>NISAR {layerLabel}: <strong className="num">{shortDate(before)}</strong> | <strong className="num">{shortDate(after)}</strong></>
+            : <>NISAR {layerLabel}, latest observation <strong className="num">{shortDate(latest)}</strong></>}
+        </span>
+      </div>
+      {ramp && layerRange && (
+        <div className="ml-ramp"><span className="ml-bar" style={{ background: ramp }} /><span className="num">{layerRange[0]} to {layerRange[1]} {layerUnit}</span></div>
+      )}
+      {(mode !== "future" || scn.showAlerts) && (
+        <div className="ml-row"><span className="ml-key ml-alerts" aria-hidden="true"><i style={{ background: "#e60012" }} /><i style={{ background: "#f0a202" }} /><i style={{ background: "#2a78d6" }} /></span><span>Candidate change alerts (real): high, medium, low</span></div>
+      )}
+      {mode === "future" && (
+        <>
+          <div className="ml-row"><span className="ml-key ml-hypo" aria-hidden="true" /><span><strong>Hypothetical</strong>: +{scn.horizon}, intensity × {scn.intensity}, spread {scn.spread} m/month</span></div>
+          <div className="ml-ramp">
+            <span className="ml-bar" style={{ background: `repeating-linear-gradient(135deg, rgba(17,17,17,.5) 0 1.5px, transparent 1.5px 7px), linear-gradient(90deg, ${(scn.view === "diff" ? PUOR : BUPU.slice(1)).join(",")})` }} />
+            <span className="num">{scn.view === "diff" ? "−0.3 to +0.3 change of index" : "index 0 to 1"}</span>
+          </div>
+          <p className="ml-note">Not a forecast. Never stored, never in alerts or statistics.</p>
+        </>
+      )}
+    </aside>
+  );
+}
+
+const HORIZON_ORDER = ["7d", "15d", "1m", "3m", "6m", "12m"];
+
+export function TimeStrip({ acquisitions, mode, before, after, latest, today, horizon, onPick }: {
+  acquisitions: Acquisition[]; mode: Mode; before: string; after: string; latest: string; today: string; horizon: string;
+  onPick: (p: { mode: "historical"; date: string } | { mode: "current" } | { mode: "future"; horizon: string }) => void;
+}) {
+  if (acquisitions.length === 0) return null;
+  const first = acquisitions[0].date;
+  const pastSpan = Math.max(1, daysBetween(first, latest));
+  const PAST = 0.42;
+  const x = (iso: string) => {
+    const d = daysBetween(latest, iso);
+    if (d <= 0) return (1 - -d / pastSpan) * PAST;
+    return PAST + Math.sqrt(Math.min(d, 365) / 365) * (1 - PAST);
+  };
+  const pct = (v: number) => `${(4 + v * 92).toFixed(2)}%`;
+  const hz = HORIZON_DAYS[horizon] ?? 91;
+  const hzDate = new Date(Date.parse(latest) + hz * 86_400_000).toISOString().slice(0, 10);
+  const todayOffset = daysBetween(latest, today);
+  return (
+    <nav className="timestrip" aria-label="Time: real observations, latest observation and hypothetical future">
+      <div className="ts-past" style={{ left: pct(0), width: `calc(${pct(PAST)} - ${pct(0)})` }} aria-hidden="true" />
+      <div className="ts-future" style={{ left: pct(PAST), right: "4%" }} aria-hidden="true" />
+      {mode === "future" && <div className="ts-hz-band" style={{ left: pct(PAST), width: `calc(${pct(x(hzDate))} - ${pct(PAST)})` }} aria-hidden="true" />}
+      <span className="ts-cap ts-cap-past" style={{ left: pct(0) }}>Real observations</span>
+      <span className="ts-cap ts-cap-future" style={{ left: pct(PAST + 0.09) }}>Hypothetical horizons, square-root time scale</span>
+      {todayOffset > 0 && todayOffset <= 365 && (
+        <span className="ts-today num" style={{ left: pct(x(today)) }} title={`Today: no observation processed since ${shortDate(latest)}`}>today</span>
+      )}
+      {acquisitions.map((a) => {
+        const isLatest = a.date === latest;
+        const on = (mode === "historical" && (a.date === before || a.date === after)) || (mode !== "historical" && isLatest);
+        return (
+          <button key={a.date} className={`ts-acq ${on ? "is-on" : ""} ${a.status === "validated" ? "is-validated" : ""}`} style={{ left: pct(x(a.date)) }}
+            onClick={() => (isLatest && mode !== "historical" ? onPick({ mode: "current" }) : onPick({ mode: "historical", date: a.date }))}
+            aria-label={`${shortDate(a.date)}, real NISAR acquisition, ${a.status}${isLatest ? ", latest" : ""}`} aria-pressed={on}>
+            <span className="ts-sq" />
+            <span className="ts-lab num">{shortDate(a.date, false)}</span>
+          </button>
+        );
+      })}
+      <button className={`ts-latest ${mode === "current" ? "is-on" : ""}`} style={{ left: pct(PAST) }} onClick={() => onPick({ mode: "current" })} aria-pressed={mode === "current"}>
+        Latest observation
+      </button>
+      {HORIZON_ORDER.map((h) => {
+        const d = new Date(Date.parse(latest) + HORIZON_DAYS[h] * 86_400_000).toISOString().slice(0, 10);
+        const on = mode === "future" && h === horizon;
+        return (
+          <button key={h} className={`ts-hz ${on ? "is-on" : ""}`} style={{ left: pct(x(d)) }} onClick={() => onPick({ mode: "future", horizon: h })}
+            aria-label={`Hypothetical horizon ${h} after the latest observation`} aria-pressed={on}>
+            <span className="ts-tick" />
+            <span className="ts-lab num">+{h}</span>
+          </button>
+        );
+      })}
+    </nav>
   );
 }

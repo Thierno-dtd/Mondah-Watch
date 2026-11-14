@@ -371,7 +371,7 @@ export function MapView(p: Props) {
     if (src) src.updateImage({ url: sc.url, coordinates: coords });
     else {
       a.addSource("scenario", { type: "image", url: sc.url, coordinates: coords });
-      a.addLayer({ id: "scenario-img", type: "raster", source: "scenario", paint: { "raster-opacity": 0.92, "raster-fade-duration": 0, "raster-resampling": "nearest" } }, "zones-line");
+      a.addLayer({ id: "scenario-img", type: "raster", source: "scenario", paint: { "raster-opacity": 0.92, "raster-fade-duration": 250, "raster-resampling": "nearest" } }, "zones-line");
       a.addSource("scenario-area", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...coords, coords[0]]] } } });
       a.addLayer({ id: "scenario-hatch", type: "fill", source: "scenario-area", paint: { "fill-pattern": "hatch", "fill-opacity": 0.55 } }, "zones-line");
     }

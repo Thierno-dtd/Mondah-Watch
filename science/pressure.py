@@ -45,6 +45,12 @@ class Scenario:
     horizon_days: int = 0
     intensity: float = 1.0
     spread_m_per_month: float = 0.0
+    w_road: float = WEIGHTS["road"]
+    w_built: float = WEIGHTS["built"]
+    w_change: float = WEIGHTS["change"]
+
+    def weights(self) -> dict:
+        return {"road": self.w_road, "built": self.w_built, "change": self.w_change}
 
     def validate(self) -> "Scenario":
         if not (0 <= self.horizon_days <= 365):
@@ -53,6 +59,8 @@ class Scenario:
             raise ValueError("intensity must be between 0.25 and 3")
         if not (0 <= self.spread_m_per_month <= 1000):
             raise ValueError("spread must be between 0 and 1000 m per month")
+        if not all(0 <= w <= 1 for w in self.weights().values()):
+            raise ValueError("weights must be between 0 and 1")
         return self
 
 
@@ -116,7 +124,7 @@ def index(sc: Scenario) -> np.ndarray:
     sc.validate()
     inp = inputs(_key())
     total = np.zeros(inp["shape"], np.float32)
-    for k, w in WEIGHTS.items():
+    for k, w in sc.weights().items():
         lam = LAMBDA0[k] + sc.spread_m_per_month * sc.horizon_days / 30.0
         total += w * np.exp(-inp["d"][k] / lam)
     p = np.clip(sc.intensity * total, 0, 1)
@@ -125,7 +133,7 @@ def index(sc: Scenario) -> np.ndarray:
 
 def stats(sc: Scenario) -> dict:
     inp = inputs(_key())
-    cur = index(Scenario())
+    cur = index(Scenario(w_road=sc.w_road, w_built=sc.w_built, w_change=sc.w_change))
     scn = index(sc)
     ha = CELL_M * CELL_M / 1e4
     sus = inp["susceptible"]

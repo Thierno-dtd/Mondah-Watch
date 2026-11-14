@@ -112,6 +112,22 @@ def export_alerts(request):
     return resp
 
 
+def chip(request):
+    try:
+        layer, key = request.GET.get("layer", "hv"), request.GET["date"]
+        bbox = tuple(float(v) for v in request.GET["bbox"].split(","))
+        if len(bbox) != 4:
+            raise ValueError
+        png = layers.render_part(layer, key, bbox, min(int(request.GET.get("size", 384)), 768))
+    except (KeyError, ValueError) as e:
+        return _bad(f"Give layer, date and bbox=lon0,lat0,lon1,lat1. {e}")
+    except FileNotFoundError:
+        raise Http404
+    resp = HttpResponse(png, content_type="image/png")
+    resp["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
 def tile(request, layer, key, z, x, y):
     if layer not in layers.LAYERS:
         raise Http404
@@ -351,7 +367,8 @@ def _scenario(request):
     days = HORIZONS.get(h, None) if not h.isdigit() else int(h)
     if days is None:
         raise ValueError(f"unknown horizon {h}")
-    return Scenario(days, float(g.get("i", 1.0)), float(g.get("s", 0.0))).validate()
+    return Scenario(days, float(g.get("i", 1.0)), float(g.get("s", 0.0)),
+                    float(g.get("wr", 0.4)), float(g.get("wb", 0.3)), float(g.get("wc", 0.3))).validate()
 
 
 @api_view(["GET"])
@@ -393,12 +410,19 @@ def scenario_image(request):
     except ValueError as e:
         return _bad(str(e))
     p = pressure.index(sc)
-    cmap = colormaps["BuPu"]
-    rgba = (cmap(0.15 + 0.85 * np.nan_to_num(p, nan=0)) * 255).astype(np.uint8)
+    if request.GET.get("view") == "diff":
+        base = pressure.index(pressure.Scenario(w_road=sc.w_road, w_built=sc.w_built, w_change=sc.w_change))
+        d = p - base
+        rgba = (colormaps["PuOr"](np.clip(0.5 + np.nan_to_num(d, nan=0) / 0.6, 0, 1)) * 255).astype(np.uint8)
+    else:
+        rgba = (colormaps["BuPu"](0.15 + 0.85 * np.nan_to_num(p, nan=0)) * 255).astype(np.uint8)
     rgba[..., 3] = np.where(np.isfinite(p), 215, 0)
+    up = 3
+    rgba = np.repeat(np.repeat(rgba, up, axis=0), up, axis=1)
+    finite = np.repeat(np.repeat(np.isfinite(p), up, axis=0), up, axis=1)
     if request.GET.get("hatch", "1") == "1":
-        yy, xx = np.mgrid[0:p.shape[0], 0:p.shape[1]]
-        line = ((xx + yy) % 7 == 0) & np.isfinite(p)
+        yy, xx = np.mgrid[0:rgba.shape[0], 0:rgba.shape[1]]
+        line = ((xx + yy) % 9 < 2) & finite
         rgba[line, :3] = (17, 17, 17)
         rgba[line, 3] = 235
     buf = io.BytesIO()
