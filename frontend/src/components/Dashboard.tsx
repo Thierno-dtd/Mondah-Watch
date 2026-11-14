@@ -3,6 +3,7 @@ import { ApiError, getJSON } from "../api";
 import { LEVEL_COLORS, LEVEL_THRESHOLDS, TYPE_LABELS, fmt, shortDate } from "../levels";
 import { Bars } from "./Inspect";
 import { Module } from "./Module";
+import { ConfusionTable } from "./Pages";
 
 type ZoneStat = {
   slug: string; name: string; derived?: boolean; area_km2?: number; error?: string;
@@ -60,6 +61,65 @@ function Histogram({ bins, counts }: { bins: number[]; counts: number[] }) {
       )}
       <figcaption className="hint">Confidence score of each alert, bins of 0.1. Colour shows the level: high ≥ {LEVEL_THRESHOLDS.high}, medium ≥ {LEVEL_THRESHOLDS.medium}.</figcaption>
     </figure>
+  );
+}
+
+type Prec = { alerts: number; confirmed: number; rejected: number; uncertain: number; reviewed: number; precision: number | null; precision_ci95: [number, number] | null };
+type Validation = { overall: Prec; by_level: Record<string, Prec>; method: string };
+
+function ValidationModule() {
+  const [v, setV] = useState<Validation | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { getJSON<Validation>("/api/validation").then(setV).catch((e) => setErr(String(e.message ?? e))); }, []);
+  return (
+    <Module title="Review and precision" id="dv">
+      {err && <p className="flag" role="alert">{err}</p>}
+      {v && (
+        <>
+          <div className="kf-row num">
+            <div><span className="kf">{v.overall.reviewed}</span><span className="kf-label">of {v.overall.alerts} reviewed</span></div>
+            <div><span className="kf">{v.overall.precision === null ? "n/a" : `${fmt(v.overall.precision * 100, 0)}%`}</span><span className="kf-label">precision</span></div>
+          </div>
+          <table className="dtable num">
+            <thead><tr><th scope="col">Level</th><th scope="col" className="r">Confirmed</th><th scope="col" className="r">Rejected</th><th scope="col" className="r">Uncertain</th><th scope="col" className="r">Precision (95% CI)</th></tr></thead>
+            <tbody>
+              {(["high", "medium", "low"] as const).map((l) => {
+                const x = v.by_level[l];
+                return (
+                  <tr key={l}>
+                    <th scope="row"><span className="lvl" style={{ background: LEVEL_COLORS[l], marginRight: 6 }} />{l[0].toUpperCase() + l.slice(1)}</th>
+                    <td className="r">{x.confirmed}</td><td className="r">{x.rejected}</td><td className="r">{x.uncertain}</td>
+                    <td className="r">{x.precision === null ? "not enough reviews" : `${fmt(x.precision * 100, 0)}% (${fmt(x.precision_ci95![0] * 100, 0)}–${fmt(x.precision_ci95![1] * 100, 0)})`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="hint">{v.method}</p>
+        </>
+      )}
+    </Module>
+  );
+}
+
+function ClassificationModule() {
+  const [c, setC] = useState<Parameters<typeof ConfusionTable>[0]["c"] | null>(null);
+  useEffect(() => { getJSON<Parameters<typeof ConfusionTable>[0]["c"]>("/api/classification").then(setC).catch(() => setC({ available: false })); }, []);
+  if (!c) return null;
+  return (
+    <Module title="Radar land-cover classification" id="dcl" className="dash-wide">
+      {c.available ? (
+        <>
+          <div className="kf-row num">
+            <div><span className="kf">{fmt((c.overall_agreement ?? 0) * 100, 1)}%</span><span className="kf-label">agreement, held-out blocks</span></div>
+            <div><span className="kf">{fmt(c.kappa ?? 0, 2)}</span><span className="kf-label">kappa</span></div>
+            <div><span className="kf">{(c.n_test ?? 0).toLocaleString("en-GB")}</span><span className="kf-label">test pixels</span></div>
+          </div>
+          <ConfusionTable c={c} />
+          <p className="hint">Random forest on radar features, labels from ESA WorldCover 2021, {c.validation}. Agreement with WorldCover, not field accuracy.</p>
+        </>
+      ) : <p className="empty">The classification has not been run on this installation.</p>}
+    </Module>
   );
 }
 
@@ -138,6 +198,8 @@ export function Dashboard({ onZone }: { onZone: (slug: string) => void }) {
           <Histogram bins={d.confidence_histogram.bins} counts={d.confidence_histogram.counts} />
         </Module>
 
+        <ValidationModule />
+
         <Module title="Alert types and review" id="dt">
           <dl className="facts num">
             {Object.entries(d.alert_types).map(([k, v]) => <Fragment key={k}><dt>{TYPE_LABELS[k] ?? k}</dt><dd>{v}</dd></Fragment>)}
@@ -148,6 +210,8 @@ export function Dashboard({ onZone }: { onZone: (slug: string) => void }) {
           </dl>
           <p className="hint">Types are inferred from the HH response and WorldCover 2021; they are hypotheses until reviewed.</p>
         </Module>
+
+        <ClassificationModule />
 
         {zones.map((z) => (
           <Module key={z.slug} title={z.name.replace(/ \(.*\)$/, "")} id={`lc-${z.slug}`}>

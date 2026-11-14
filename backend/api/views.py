@@ -6,8 +6,8 @@ from rest_framework.decorators import api_view
 
 from science.config import PROCESSED_DIR
 
-from . import analysis, layers
-from .models import Acquisition, Alert, Zone
+from . import analysis, layers, optical
+from .models import Acquisition, Alert, Validation, Zone
 
 ORDERING = {"confidence": "-confidence", "area": "-area_ha", "drop": "hv_drop_db", "id": "alert_id"}
 
@@ -60,7 +60,7 @@ def meta(request):
     return JsonResponse({
         "acquisitions": acq,
         "pairs": pairs,
-        "layers": {k: layers.legend(k) for k in layers.LAYERS},
+        "layers": {k: layers.legend(k) for k in layers.LAYERS if k != "classification" or (PROCESSED_DIR / "classification.tif").exists()},
         "summary": {k: summary.get(k) for k in ("harmonisation", "thresholds", "alerts", "water_area_km2",
                                                   "valid_area_km2", "persistent_area_ha", "recent_area_ha",
                                                   "roads", "params")},
@@ -205,3 +205,85 @@ def stats(request):
     data = dict(_STATS_CACHE["data"])
     data["validation"] = {v: Alert.objects.filter(status=v).count() for v in ("candidate", "confirmed", "rejected", "uncertain")}
     return JsonResponse(data)
+
+
+def _alert_or_404(alert_id):
+    try:
+        return Alert.objects.prefetch_related("zones", "validations").get(alert_id=alert_id)
+    except Alert.DoesNotExist:
+        raise Http404
+
+
+def _bbox(geom, min_deg=0.012):
+    from shapely.geometry import shape as shp
+    x0, y0, x1, y1 = shp(geom).bounds
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    h = max(x1 - x0, y1 - y0, min_deg) * 0.75
+    return [round(cx - h, 5), round(cy - h, 5), round(cx + h, 5), round(cy + h, 5)]
+
+
+@api_view(["GET"])
+def alert_optical(request, alert_id):
+    import datetime as dt
+    a = _alert_or_404(alert_id)
+    bbox = _bbox(a.geometry)
+    d0, d1, d2 = a.period
+    last = dt.date.today().isoformat()
+    after_days = (dt.date.fromisoformat(min(last, "2026-12-31")) - dt.date.fromisoformat(d1)).days
+    return JsonResponse({
+        "bbox": bbox,
+        "before": optical.scenes(bbox, d0, before=True, days=45),
+        "after": optical.scenes(bbox, d1, before=False, days=max(after_days, 30)),
+        "source": "NASA GIBS, HLS L30/S30 Nadir BRDF-Adjusted Reflectance (true colour)",
+    })
+
+
+@api_view(["POST"])
+def alert_validate(request, alert_id):
+    a = _alert_or_404(alert_id)
+    verdict = request.data.get("verdict")
+    if verdict not in dict(Validation.VERDICTS):
+        return _bad("verdict must be confirmed, rejected or uncertain.")
+    note = str(request.data.get("note", ""))[:2000]
+    Validation.objects.create(alert=a, verdict=verdict, note=note)
+    a.status = verdict
+    a.save(update_fields=["status"])
+    return JsonResponse(alert_feature(Alert.objects.prefetch_related("zones", "validations").get(pk=a.pk), detail=True))
+
+
+def _wilson(k, n, z=1.96):
+    if n == 0:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return [round(c - h, 3), round(c + h, 3)]
+
+
+@api_view(["GET"])
+def validation_summary(request):
+    out = {"by_level": {}}
+    levels = {"high": Q(confidence__gte=0.7), "medium": Q(confidence__gte=0.4, confidence__lt=0.7), "low": Q(confidence__lt=0.4)}
+    for name, q in [("all", Q())] + list(levels.items()):
+        qs = Alert.objects.filter(q)
+        c, r, u = (qs.filter(status=s).count() for s in ("confirmed", "rejected", "uncertain"))
+        n = c + r
+        entry = {"alerts": qs.count(), "confirmed": c, "rejected": r, "uncertain": u, "reviewed": c + r + u,
+                 "precision": round(c / n, 3) if n else None, "precision_ci95": _wilson(c, n)}
+        if name == "all":
+            out["overall"] = entry
+        else:
+            out["by_level"][name] = entry
+    out["method"] = ("Precision = confirmed / (confirmed + rejected) among reviewed alerts; uncertain verdicts are excluded. "
+                     "The 95% interval is the Wilson score interval. Reviews are not a random sample unless the reviewer "
+                     "picks alerts at random, so the estimate applies to the reviewed alerts.")
+    return JsonResponse(out)
+
+
+@api_view(["GET"])
+def classification(request):
+    p = PROCESSED_DIR / "classification_metrics.json"
+    if not p.exists():
+        return JsonResponse({"available": False})
+    return JsonResponse({"available": True, **json.loads(p.read_text())})

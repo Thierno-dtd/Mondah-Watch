@@ -8,6 +8,7 @@ import { AlertDetail, AlertPanel, type Filters, type SortKey } from "./component
 import { Dashboard } from "./components/Dashboard";
 import { AreaPanel, PointPanel, type AreaResult, type PointResult } from "./components/Inspect";
 import { kml as kmlToGeoJSON } from "@tmcw/togeojson";
+import { PAGES, Page, type PageKey } from "./components/Pages";
 import { PenLine, Upload } from "lucide-react";
 import { fmt } from "./levels";
 import "./app.css";
@@ -25,8 +26,13 @@ function toGeometry(gj: GeoJSON.GeoJSON): GeoJSON.Geometry | null {
   return gj as GeoJSON.Geometry;
 }
 
-function viewFromHash(): "map" | "dashboard" {
-  return window.location.hash.startsWith("#/dashboard") ? "dashboard" : "map";
+type View = "map" | "dashboard" | PageKey;
+
+function viewFromHash(): View {
+  const h = window.location.hash;
+  if (h.startsWith("#/dashboard")) return "dashboard";
+  const p = PAGES.find((x) => h.startsWith(`#/${x.key}`));
+  return p ? p.key : "map";
 }
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ok"; data: T };
@@ -65,7 +71,7 @@ export default function App() {
   const [cursor, setCursor] = useState<{ lon: number; lat: number } | null>(null);
   const [zoom, setZoom] = useState(0);
   const [tileError, setTileError] = useState<string | null>(null);
-  const [view, setView] = useState<"map" | "dashboard">(viewFromHash());
+  const [view, setView] = useState<View>(viewFromHash());
   const [inspector, setInspector] = useState<Inspector>("alert");
   const [drawing, setDrawing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -217,20 +223,22 @@ export default function App() {
   }
 
   return (
-    <div className={`app ${view === "dashboard" ? "is-dash" : ""}`}>
+    <div className={`app ${view !== "map" ? "is-dash" : ""}`}>
       <header className="top">
         <h1 className="brand cond">Mondah Watch</h1>
         <nav aria-label="Sections" className="top-nav">
           <a href="#/map" aria-current={view === "map" ? "page" : undefined}>Map</a>
           <a href="#/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>Dashboard</a>
+          {PAGES.map((p) => <a key={p.key} href={`#/${p.key}`} aria-current={view === p.key ? "page" : undefined}>{p.label}</a>)}
         </nav>
         <p className="top-tag num">NISAR L-band · track 94 · frame 88 · descending</p>
       </header>
 
+      {m && view !== "map" && view !== "dashboard" && <Page page={view} meta={m} />}
       {view === "dashboard" && (
         <Dashboard onZone={(slug) => { setFilters((f) => ({ ...f, zone: slug })); window.location.hash = "#/map"; }} />
       )}
-      <aside className="rail rail-left" aria-label="Layers and dates" hidden={view === "dashboard"}>
+      <aside className="rail rail-left" aria-label="Layers and dates" hidden={view !== "map"}>
         {m ? (
           <>
             <LayerPanel layers={m.layers} layer={layer} onLayer={setLayer} opacity={opacity} onOpacity={setOpacity} pairs={m.pairs} pair={pair} onPair={setPair} />
@@ -251,7 +259,7 @@ export default function App() {
         )}
       </aside>
 
-      <main className="map-area" hidden={view === "dashboard"}
+      <main className="map-area" hidden={view !== "map"}
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragOver(true); } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver(false); }}
         onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) readFile(f); }}>
@@ -292,21 +300,22 @@ export default function App() {
         {tileError && <p className="map-error" role="alert">{tileError}</p>}
       </main>
 
-      <aside className="rail rail-right" aria-label="Alerts" hidden={view === "dashboard"}>
+      <aside className="rail rail-right" aria-label="Alerts" hidden={view !== "map"}>
         <AlertPanel alerts={alerts} zones={zones} sort={sort} onSort={setSort} filters={filters} onFilters={setFilters} selectedId={selectedId} onSelect={select} loading={alertsLoading} error={alertsError} zonesError={zonesError} onRetry={() => setReload((r) => r + 1)} />
         {inspector === "point" ? (
           <PointPanel data={pointReq.data} loading={pointReq.loading} error={pointReq.error} onClose={() => setInspector("alert")} />
         ) : inspector === "area" ? (
           <AreaPanel data={areaReq.data} loading={areaReq.loading} error={areaReq.error} name={areaName} onClose={() => setInspector("alert")} onAlert={(id) => select(id, true)} />
         ) : (
-          <AlertDetail alert={selected} zones={zones} onZoom={() => selected && setFocus({ id: selected.properties.id, bbox: featureBbox(selected) })} />
+          <AlertDetail alert={selected} zones={zones} onZoom={() => selected && setFocus({ id: selected.properties.id, bbox: featureBbox(selected) })}
+            onUpdated={(a) => setAlerts((list) => list.map((x) => (x.properties.id === a.properties.id ? a : x)))} />
         )}
       </aside>
 
       <footer className="status num" aria-live="off">
-        <span>{cursor ? `${fmt(cursor.lat, 5)}° N  ${fmt(cursor.lon, 5)}° E` : coarse ? "Tap the map for coordinates" : "Move over the map for coordinates"}</span>
+        <span hidden={view !== "map"}>{cursor ? `${fmt(cursor.lat, 5)}° N  ${fmt(cursor.lon, 5)}° E` : coarse ? "Tap the map for coordinates" : "Move over the map for coordinates"}</span>
         {view === "map" && <span>zoom {fmt(zoom, 1)}</span>}
-        <span>{spec ? `${spec.label}${spec.kind === "date" ? ` · ${compareOn ? `${before} | ${after}` : date}` : ""}` : ""}</span>
+        <span hidden={view !== "map"}>{spec ? `${spec.label}${spec.kind === "date" ? ` · ${compareOn ? `${before} | ${after}` : date}` : ""}` : ""}</span>
         <span className="status-right">Candidate changes from radar only. Not validated in the field.</span>
       </footer>
     </div>

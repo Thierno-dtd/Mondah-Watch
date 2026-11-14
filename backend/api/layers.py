@@ -40,6 +40,10 @@ LAYERS = {
             "ranges": [[-20.0, 0.0], [-25.0, -8.0], [2.0, 14.0]], "invert_b": True, "kind": "date"},
     "change": {"label": "HV change", "file": "change/hv_diff_{pair}.tif", "unit": "dB", "quantity": "HV(after) - HV(before)",
                "range": [-4.0, 4.0], "cmap": "BrBG", "kind": "pair"},
+    "classification": {"label": "Land cover (radar)", "file": "classification.tif", "unit": "", "quantity": "random forest class",
+                       "categories": {"1": ["Forest", "#0b6b2e"], "2": ["Mangrove", "#3fbf9f"], "3": ["Built-up", "#c2185b"],
+                                      "4": ["Water", "#2a78d6"], "5": ["Bare or low vegetation", "#e0a020"]},
+                       "kind": "static"},
     "alerts": {"label": "Candidate change", "file": "change/change_classes.tif", "unit": "", "quantity": "class",
                "classes": {"1": "Persistent HV drop (alert)", "2": "Recent HV drop (Sep to Oct only)"},
                "kind": "static"},
@@ -89,6 +93,16 @@ def render_tile(layer: str, key: str, z: int, x: int, y: int) -> bytes:
                 valid = v if valid is None else valid & v
             rgba = np.dstack(chans + [np.where(valid, 255, 0).astype(np.uint8)])
             return _encode(rgba)
+        if "categories" in spec:
+            path = PROCESSED_DIR / spec["file"]
+            if not path.exists():
+                return EMPTY_PNG
+            d, v = _read(path, x, y, z, resampling="nearest")
+            rgba = np.zeros(d.shape + (4,), np.uint8)
+            for code, (_, hexcol) in spec["categories"].items():
+                rgb = tuple(int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
+                rgba[(d == int(code)) & v] = (*rgb, 255)
+            return _encode(rgba)
         if layer == "alerts":
             d, v = _read(PROCESSED_DIR / spec["file"], x, y, z, resampling="nearest")
             rgba = np.zeros(d.shape + (4,), np.uint8)
@@ -110,6 +124,10 @@ def legend(layer: str) -> dict:
     if "cmap" in spec:
         cm = colormaps[spec["cmap"]]
         out["stops"] = ["#%02x%02x%02x" % tuple(int(c * 255) for c in cm(t)[:3]) for t in np.linspace(0, 1, 9)]
+    if "categories" in spec:
+        out["classes"] = {k: v[0] for k, v in spec["categories"].items()}
+        out["colors"] = {k: v[1] for k, v in spec["categories"].items()}
+        out.pop("categories", None)
     if layer == "alerts":
         out["colors"] = {"1": "#%02x%02x%02x" % ALERT_COLOR, "2": "#%02x%02x%02x" % RECENT_COLOR[:3]}
     return out

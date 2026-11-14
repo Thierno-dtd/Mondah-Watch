@@ -41,6 +41,10 @@ export const LANDCOVER_LABELS: Record<string, string> = {
   water: "Water",
   herbaceous_wetland: "Herbaceous wetland",
   mangroves: "Mangroves",
+  forest: "Forest",
+  mangrove: "Mangrove",
+  built: "Built-up",
+  bare_low: "Bare or low vegetation",
 };
 
 export function fmt(n: number, digits = 1): string {

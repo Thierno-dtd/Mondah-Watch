@@ -2,7 +2,7 @@ import type { LayerSpec, Pair } from "../api";
 import { fmt, shortDate } from "../levels";
 import { Module } from "./Module";
 
-export const LAYER_ORDER = ["hv", "hh", "rgb", "ratio", "rvi", "change", "alerts"] as const;
+export const LAYER_ORDER = ["hv", "hh", "rgb", "ratio", "rvi", "change", "classification", "alerts"] as const;
 
 type Props = {
   layers: Record<string, LayerSpec>;
@@ -48,7 +48,7 @@ function Ramp({ spec }: { spec: LayerSpec }) {
     return (
       <ul className="class-key" aria-hidden="true">
         {Object.entries(spec.classes).map(([k, label]) => (
-          <li key={k}><span className="swatch" style={{ background: spec.colors![k], opacity: k === "2" ? 0.45 : 1 }} />{label}</li>
+          <li key={k}><span className="swatch" style={{ background: spec.colors![k], opacity: spec.kind === "static" && spec.label.startsWith("Candidate") && k === "2" ? 0.45 : 1 }} />{label}</li>
         ))}
       </ul>
     );

@@ -3,6 +3,7 @@ import { Crosshair, Download, TriangleAlert } from "lucide-react";
 import type { AlertFeature, ZoneCollection } from "../api";
 import { LANDCOVER_LABELS, LEVEL_COLORS, LEVEL_LABELS, LEVEL_THRESHOLDS, OUTSIDE_ZONES, TYPE_LABELS, ZONE_SHORT, fmt, levelOf, signed, shortDate, type Level } from "../levels";
 import { Module } from "./Module";
+import { Review } from "./Review";
 
 export type SortKey = "confidence" | "area" | "drop";
 export type Filters = { zone: string; levels: Record<Level, boolean> };
@@ -160,7 +161,14 @@ export function AlertPanel(p: Props) {
   );
 }
 
-export function AlertDetail({ alert, zones, onZoom }: { alert: AlertFeature | null; zones: ZoneCollection | null; onZoom: () => void }) {
+const STATUS_TEXT: Record<string, string> = {
+  candidate: "Candidate, not validated",
+  confirmed: "Confirmed by a reviewer",
+  rejected: "Rejected by a reviewer",
+  uncertain: "Reviewed, uncertain",
+};
+
+export function AlertDetail({ alert, zones, onZoom, onUpdated }: { alert: AlertFeature | null; zones: ZoneCollection | null; onZoom: () => void; onUpdated: (a: AlertFeature) => void }) {
   if (!alert) {
     return (
       <Module title="Alert" id="detail" className="module-detail">
@@ -185,7 +193,7 @@ export function AlertDetail({ alert, zones, onZoom }: { alert: AlertFeature | nu
     >
       <div className="detail-head">
         <span className="tag" style={{ background: LEVEL_COLORS[l], color: l === "medium" ? "#111" : "#fff" }}>{LEVEL_LABELS[l]} level</span>
-        <span className="tag tag-line">{x.status === "candidate" ? "Candidate, not validated" : x.status}</span>
+        <span className={`tag ${x.status === "confirmed" ? "tag-ink" : "tag-line"}`}>{STATUS_TEXT[x.status] ?? x.status}</span>
         <span className="detail-type">{TYPE_LABELS[x.type]}</span>
       </div>
       <div className="kf-row num">
@@ -216,6 +224,7 @@ export function AlertDetail({ alert, zones, onZoom }: { alert: AlertFeature | nu
         ))}
         <p className="hint">0.4 × magnitude + 0.3 × persistence + 0.3 × size{x.tide_sensitive ? ", × 0.6 for mangrove" : ""}. See Method.</p>
       </div>
+      <Review alert={alert} onUpdated={onUpdated} />
     </Module>
   );
 }

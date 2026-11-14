@@ -99,3 +99,34 @@ def alert_chips_figure(res: dict, out: Path, n: int = 6, half_px: int = 60) -> P
     fig.savefig(out, dpi=80)
     plt.close(fig)
     return out
+
+
+def classification_figure(metrics: dict, classification_path: Path, out: Path) -> Path:
+    """Classification map (decimated) and confusion matrix on the spatially held-out blocks."""
+    import rasterio
+    from matplotlib.colors import ListedColormap
+    colors = ["#0b6b2e", "#3fbf9f", "#c2185b", "#2a78d6", "#e0a020"]
+    with rasterio.open(classification_path) as src:
+        c = src.read(1)[::4, ::4].astype(float)
+    c[c == 0] = np.nan
+    cm = np.array(metrics["confusion_matrix"]["counts"], dtype=float)
+    names = metrics["confusion_matrix"]["rows_reference"]
+    fig, ax = plt.subplots(1, 2, figsize=(15, 7), constrained_layout=True)
+    ax[0].imshow(c, cmap=ListedColormap(colors), vmin=0.5, vmax=5.5, interpolation="nearest")
+    ax[0].set_title("Random forest classification (20 m, decimated x4)")
+    ax[0].set_xticks([]); ax[0].set_yticks([])
+    for i, (n, col) in enumerate(zip(names, colors)):
+        ax[0].plot([], [], "s", color=col, label=n)
+    ax[0].legend(loc="lower left")
+    norm = cm / cm.sum(1, keepdims=True)
+    ax[1].imshow(norm, cmap="Greys", vmin=0, vmax=1)
+    for i in range(len(names)):
+        for j in range(len(names)):
+            ax[1].text(j, i, f"{int(cm[i, j])}\n{norm[i, j]:.0%}", ha="center", va="center",
+                       color="white" if norm[i, j] > 0.5 else "black", fontsize=9)
+    ax[1].set_xticks(range(len(names)), names, rotation=30); ax[1].set_yticks(range(len(names)), names)
+    ax[1].set_xlabel("Predicted"); ax[1].set_ylabel("WorldCover 2021 (reference)")
+    ax[1].set_title(f"Held-out 5 km blocks: agreement {metrics['overall_agreement']:.1%}, kappa {metrics['kappa']:.2f}")
+    fig.savefig(out, dpi=75)
+    plt.close(fig)
+    return out
