@@ -10,3 +10,7 @@ scikit-image>=0.24
 matplotlib>=3.9
 requests>=2.32
 pytest>=8.0
+django>=5.2,<6
+djangorestframework>=3.16
+django-cors-headers>=4.7
+rio-tiler>=7.0

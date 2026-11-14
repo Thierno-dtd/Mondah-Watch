@@ -1,0 +1,115 @@
+"""Raster layer catalogue and XYZ tile rendering from the COGs in data/processed.
+
+Each layer states its file, physical quantity, unit, display range and colour map, so the
+legend shown in the app is built from the same definition that colours the tiles.
+"""
+from __future__ import annotations
+
+import io
+from functools import lru_cache
+
+import matplotlib
+import numpy as np
+from PIL import Image
+from rio_tiler.errors import TileOutsideBounds
+from rio_tiler.io import Reader
+
+from science.config import PROCESSED_DIR
+
+matplotlib.use("Agg")
+from matplotlib import colormaps  # noqa: E402
+
+ALERT_COLOR = (229, 72, 77)      # the single alert colour, also used in the UI
+RECENT_COLOR = (229, 72, 77, 110)
+WATER_COLOR = (0, 0, 0, 0)
+
+PAIRS = {"12": (0, 1), "23": (1, 2), "13": (0, 2)}
+
+LAYERS = {
+    "hh": {"label": "HH backscatter", "file": "{date}/hh_db_harmonized.tif", "unit": "dB", "quantity": "gamma0 HH",
+           "range": [-20.0, 0.0], "cmap": "gray", "kind": "date"},
+    "hv": {"label": "HV backscatter", "file": "{date}/hv_db_harmonized.tif", "unit": "dB", "quantity": "gamma0 HV",
+           "range": [-25.0, -8.0], "cmap": "gray", "kind": "date"},
+    "ratio": {"label": "HV/HH ratio", "file": "{date}/ratio_db.tif", "unit": "dB", "quantity": "HV - HH",
+              "range": [-14.0, -2.0], "cmap": "cividis", "kind": "date"},
+    "rvi": {"label": "Radar vegetation index", "file": "{date}/rvi.tif", "unit": "", "quantity": "4 HV / (HH + HV)",
+            "range": [0.0, 1.0], "cmap": "cividis", "kind": "date"},
+    "rgb": {"label": "Colour composite", "files": ["{date}/hh_db_harmonized.tif", "{date}/hv_db_harmonized.tif",
+                                                   "{date}/ratio_db.tif"],
+            "unit": "dB", "quantity": "R = HH, G = HV, B = HH/HV",
+            "ranges": [[-20.0, 0.0], [-25.0, -8.0], [2.0, 14.0]], "invert_b": True, "kind": "date"},
+    "change": {"label": "HV change", "file": "change/hv_diff_{pair}.tif", "unit": "dB", "quantity": "HV(after) - HV(before)",
+               "range": [-4.0, 4.0], "cmap": "BrBG", "kind": "pair"},
+    "alerts": {"label": "Candidate change", "file": "change/change_classes.tif", "unit": "", "quantity": "class",
+               "classes": {"1": "Persistent HV drop (alert)", "2": "Recent HV drop (Sep to Oct only)"},
+               "kind": "static"},
+}
+
+EMPTY_PNG: bytes
+
+
+def _empty_png() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGBA", (256, 256), (0, 0, 0, 0)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+EMPTY_PNG = _empty_png()
+
+
+def _encode(rgba: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buf, "PNG", optimize=False, compress_level=3)
+    return buf.getvalue()
+
+
+def _read(path, x, y, z, resampling="bilinear"):
+    with Reader(str(path)) as src:
+        img = src.tile(x, y, z, tilesize=256, resampling_method=resampling)
+    data = img.data[0].astype(np.float32)
+    valid = (img.mask > 0) & np.isfinite(data)
+    return data, valid
+
+
+def _scale(data, lo, hi):
+    return np.clip((data - lo) / (hi - lo), 0, 1)
+
+
+@lru_cache(maxsize=8192)
+def render_tile(layer: str, key: str, z: int, x: int, y: int) -> bytes:
+    spec = LAYERS[layer]
+    try:
+        if layer == "rgb":
+            chans, valid = [], None
+            for i, f in enumerate(spec["files"]):
+                d, v = _read(PROCESSED_DIR / f.format(date=key), x, y, z)
+                if i == 2 and spec.get("invert_b"):
+                    d = -d
+                chans.append((_scale(d, *spec["ranges"][i]) * 255).astype(np.uint8))
+                valid = v if valid is None else valid & v
+            rgba = np.dstack(chans + [np.where(valid, 255, 0).astype(np.uint8)])
+            return _encode(rgba)
+        if layer == "alerts":
+            d, v = _read(PROCESSED_DIR / spec["file"], x, y, z, resampling="nearest")
+            rgba = np.zeros(d.shape + (4,), np.uint8)
+            rgba[(d == 1) & v] = (*ALERT_COLOR, 255)
+            rgba[(d == 2) & v] = RECENT_COLOR
+            return _encode(rgba)
+        path = PROCESSED_DIR / spec["file"].format(date=key, pair=key)
+        d, v = _read(path, x, y, z)
+        rgba = (colormaps[spec["cmap"]](_scale(d, *spec["range"])) * 255).astype(np.uint8)
+        rgba[..., 3] = np.where(v, 255, 0)
+        return _encode(rgba)
+    except TileOutsideBounds:
+        return EMPTY_PNG
+
+
+def legend(layer: str) -> dict:
+    spec = LAYERS[layer]
+    out = {k: v for k, v in spec.items() if k not in ("file", "files")}
+    if "cmap" in spec:
+        cm = colormaps[spec["cmap"]]
+        out["stops"] = ["#%02x%02x%02x" % tuple(int(c * 255) for c in cm(t)[:3]) for t in np.linspace(0, 1, 9)]
+    if layer == "alerts":
+        out["colors"] = {"1": "#%02x%02x%02x" % ALERT_COLOR, "2": "#%02x%02x%02x" % RECENT_COLOR[:3]}
+    return out
