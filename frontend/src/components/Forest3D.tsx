@@ -9,6 +9,7 @@ import { fmt, shortDate } from "../levels";
 import { SOURCES } from "../mapstyle";
 import { useZoneName } from "./AlertPanel";
 import { Module } from "./Module";
+import { TIME_DEFAULT, TimeControls, extent, TimeLegend, TimePicked, timeLayers, useTimeScene, type FutureLayer, type TimeCell, type TimeState } from "./Time3D";
 
 type Cell = [number, number, number, number | null, number, number];
 type Scene = {
@@ -36,8 +37,13 @@ export function webgl2Available(): boolean {
   try { return !!document.createElement("canvas").getContext("webgl2"); } catch { return false; }
 }
 
-export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollection | null; acquisitions: Acquisition[] }) {
+export default function Forest3D({ zones, acquisitions, future }: { zones: ZoneCollection | null; acquisitions: Acquisition[]; future?: FutureLayer | null }) {
   const { t } = useTranslation();
+  const [mode, setMode] = useState<"canopy" | "time">(() => (window.location.hash.includes("mode=time") ? "time" : "canopy"));
+  const [tst, setTst] = useState<TimeState>(() => ({ ...TIME_DEFAULT, future: !!future && window.location.hash.includes("mode=time") }));
+  const [tpicked, setTpicked] = useState<TimeCell | null>(null);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const zoneName = useZoneName(zones);
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MLMap | null>(null);
@@ -52,6 +58,15 @@ export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollectio
   const [show, setShow] = useState({ forest: true, mangrove: true, change: true, radar: false });
   const [picked, setPicked] = useState<Cell | null>(null);
   const supported = useMemo(webgl2Available, []);
+  const ts = useTimeScene(zone, mode === "time");
+  useEffect(() => { setTpicked(null); }, [zone, mode]);
+  useEffect(() => {
+    const m = map.current, d = ts.data;
+    if (!m || !d || mode !== "time") return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const b = extent(d);
+    m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 220, bottom: 40, left: 380, right: 80 }, pitch: 55, bearing: -20, duration: reduce ? 0 : 1500 });
+  }, [ts.data, mode]);
 
   useEffect(() => {
     if (!supported || !el.current) return;
@@ -101,7 +116,7 @@ export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollectio
       .then((d) => {
         setScene({ loading: false, error: null, data: d });
         const m = map.current;
-        if (m) {
+        if (m && modeRef.current === "canopy") {
           const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
           m.fitBounds([[d.bbox[0], d.bbox[1]], [d.bbox[2], d.bbox[3]]], { padding: 40, pitch: 60, bearing: -25, duration: reduce ? 0 : 1800 });
         }
@@ -127,6 +142,14 @@ export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollectio
 
   useEffect(() => {
     const ov = overlay.current;
+    if (ov && mode === "time") {
+      ov.setProps({ layers: ts.data ? timeLayers(ts.data, tst, terrainX, {
+        date: (i) => `${shortDate(ts.data!.dates[i])} · ${t("t3d.acq", { n: i + 1 })}`,
+        future: t("t3d.futurePlane"),
+        period: (p) => t("t3d.periodName", { a: shortDate(ts.data!.dates[Number(p[0]) - 1]), b: shortDate(ts.data!.dates[Number(p[1]) - 1]) }),
+      }, future ?? null, setTpicked) : [] });
+      return;
+    }
     const d = scene.data;
     if (!ov || !d) return;
     const stage = dateIdx;
@@ -150,7 +173,7 @@ export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollectio
       onClick: (info) => setPicked(info.object ?? null),
     });
     ov.setProps({ layers: [layer] });
-  }, [scene.data, vscale, terrainX, show, dateIdx]);
+  }, [scene.data, vscale, terrainX, show, dateIdx, mode, ts.data, tst, future, t]);
 
   function camera(kind: "aerial" | "close") {
     const m = map.current;
@@ -181,6 +204,23 @@ export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollectio
             <button className="tool" onClick={() => camera("aerial")}><Plane size={14} strokeWidth={1.5} />{t("f3d.aerial")}</button>
             <button className="tool" onClick={() => camera("close")}><Trees size={14} strokeWidth={1.5} />{t("f3d.close")}</button>
           </div>
+          <div className="seg f3d-mode" role="radiogroup" aria-label={t("t3d.mode")}>
+            <button role="radio" aria-checked={mode === "canopy"} className={mode === "canopy" ? "is-on" : ""} onClick={() => setMode("canopy")}>{t("t3d.canopyMode")}</button>
+            <button role="radio" aria-checked={mode === "time"} className={mode === "time" ? "is-on" : ""} onClick={() => setMode("time")}>{t("t3d.timeMode")}</button>
+          </div>
+          {mode === "time" && (
+            <>
+              {ts.loading && <p className="empty" role="status">{t("f3d.loading")}</p>}
+              {ts.error && <p className="flag" role="alert">{ts.error}</p>}
+              <TimeControls d={ts.data} st={tst} onSt={setTst} hasFuture={!!future} futureLabel={t("t3d.futureToggle")} />
+              {tpicked && ts.data && <TimePicked c={tpicked} d={ts.data} />}
+              <label className="slider"><span>{t("f3d.terrain")}</span>
+                <input type="range" min={1} max={5} step={0.5} value={terrainX} onChange={(e) => setTerrainX(Number(e.target.value))} />
+                <output className="num">× {fmt(terrainX, 1)}</output>
+              </label>
+            </>
+          )}
+          {mode === "canopy" && <>
           <label className="slider"><span>{t("f3d.date")}</span>
             <input type="range" min={0} max={Math.max(0, dates.length - 1)} step={1} value={dateIdx} onChange={(e) => setDateIdx(Number(e.target.value))} aria-valuetext={dates[dateIdx] ? shortDate(dates[dateIdx]) : ""} />
             <output className="num">{dates[dateIdx] ? shortDate(dates[dateIdx]) : ""}</output>
@@ -225,13 +265,16 @@ export default function Forest3D({ zones, acquisitions }: { zones: ZoneCollectio
               </dl>
             </div>
           )}
+          </>}
         </Module>
         <section className="maplegend f3d-legend" aria-label={t("legend.aria")}>
+          {mode === "time" ? <TimeLegend compare={!!tst.compare} hasFuture={!!future && tst.future} /> : <>
           <p className="ml-title">{t("f3d.legendTitle")}</p>
           <div className="ml-ramp"><span className="ml-bar" style={{ background: `linear-gradient(90deg, ${FOREST_RAMP.map((c) => `rgb(${c})`).join(",")})` }} /><span className="num">{t("f3d.legendForest")}</span></div>
           <div className="ml-ramp"><span className="ml-bar" style={{ background: `linear-gradient(90deg, ${MANGROVE_RAMP.map((c) => `rgb(${c})`).join(",")})` }} /><span className="num">{t("f3d.legendMangrove")}</span></div>
           <div className="ml-row"><span className="ml-key ml-multi" aria-hidden="true"><i style={{ background: "rgb(230,0,18)" }} /><i style={{ background: "rgb(240,162,2)" }} /></span><span>{t("f3d.legendChange")}</span></div>
           <p className="ml-note f3d-note">{t("f3d.caveat", { v: fmt(vscale, 1), tx: fmt(terrainX, 1) })}</p>
+          </>}
           <p className="hint">{t("f3d.sources")}</p>
         </section>
       </aside>

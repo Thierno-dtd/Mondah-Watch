@@ -118,3 +118,78 @@ def scene(slug: str) -> dict:
                     "terrain": "AWS Terrain Tiles", "classes": "Mondah Watch radar classification", "change": "Mondah Watch candidate change"},
         "sampling": g["meta"],
     }
+
+
+@lru_cache(maxsize=1)
+def change_grids(key: str = "") -> dict:
+    """Per 60 m cell, over the pixels classed as persistent or recent change only: pixel count,
+    mean HV difference for each date pair and the share of those pixels below each threshold."""
+    chg_dir = PROCESSED_DIR / "change"
+    with rasterio.open(chg_dir / "change_classes.tif") as s:
+        cls = s.read(1)
+    th = json.loads((PROCESSED_DIR / "summary.json").read_text())["thresholds"]
+    changed = (cls == 1) | (cls == 2)
+    out = {"n": _blocks(changed, CELL_PX).sum(axis=(1, 3)), "persistent": _blocks(cls == 1, CELL_PX).any(axis=(1, 3))}
+    for pair in ("12", "23", "13"):
+        with rasterio.open(chg_dir / f"hv_diff_{pair}.tif") as s:
+            d = s.read(1)
+        ok = changed & np.isfinite(d)
+        n_ok = _blocks(ok, CELL_PX).sum(axis=(1, 3))
+        total = _blocks(np.where(ok, d, 0.0), CELL_PX).sum(axis=(1, 3))
+        below = _blocks(ok & (d < th[f"hv_{pair}"]["value"]), CELL_PX).sum(axis=(1, 3))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[f"d{pair}"] = np.where(n_ok > 0, total / n_ok, np.nan).astype(np.float32)
+            out[f"s{pair}"] = np.where(n_ok > 0, below / n_ok, np.nan).astype(np.float32)
+    out["thresholds"] = {p: th[f"hv_{p}"]["value"] for p in ("12", "23", "13")}
+    out["dates"] = json.loads((PROCESSED_DIR / "summary.json").read_text())["dates"]
+    return out
+
+
+def time_scene(slug: str) -> dict:
+    """Change cells of a zone with the values measured at each acquisition. Nothing is
+    interpolated: a cell has one value per date pair, read from the processed differences."""
+    g = grids(str((REFERENCE_DIR / "canopy_height_60m.tif").stat().st_mtime))
+    c = change_grids(str((PROCESSED_DIR / "summary.json").stat().st_mtime))
+    geom, name = zone_geometry(slug)
+    to_utm = Transformer.from_crs(4326, g["epsg"], always_xy=True)
+    t = g["transform"]
+    h, w = g["dem"].shape
+    inside = ~geometry_mask([mapping(reproject_geom(geom, to_utm))], out_shape=(h, w), transform=t, all_touched=True)
+    n = c["n"][:h, :w]
+    rows, cols = np.where(inside & (n > 0))
+    xs, ys = t * (cols + 0.5, rows + 0.5)
+    lon, lat = Transformer.from_crs(g["epsg"], 4326, always_xy=True).transform(xs, ys)
+
+    from shapely import STRtree
+    from shapely.geometry import Point
+    alerts = [a for a in Alert.objects.all() if shape(a.geometry).intersects(geom)]
+    tree = STRtree([shape(a.geometry) for a in alerts]) if alerts else None
+
+    def alert_of(x, y):
+        if tree is None:
+            return None
+        hit = tree.query(Point(x, y), predicate="intersects")
+        return int(hit[0]) if len(hit) else None
+
+    def r(v, nd=2):
+        return None if not np.isfinite(v) else round(float(v), nd)
+
+    pers = c["persistent"][:h, :w]
+    cells = []
+    for i, (rr, cc) in enumerate(zip(rows, cols)):
+        cells.append([round(float(lon[i]), 5), round(float(lat[i]), 5), round(float(g["dem"][rr, cc]), 1),
+                      1 if pers[rr, cc] else 2,
+                      r(c["d12"][rr, cc]), r(c["d23"][rr, cc]), r(c["d13"][rr, cc]),
+                      r(c["s12"][rr, cc]), r(c["s23"][rr, cc]), r(c["s13"][rr, cc]),
+                      int(n[rr, cc]), alert_of(lon[i], lat[i])])
+    elev = g["dem"][inside]
+    return {
+        "zone": slug, "name": name, "cell_m": abs(t.a), "bbox": [round(v, 5) for v in geom.bounds],
+        "dates": c["dates"], "thresholds_db": {k: round(v, 3) for k, v in c["thresholds"].items()},
+        "top_elevation_m": round(float(np.nanmax(elev)), 0) if elev.size else 0,
+        "cells": cells, "alerts": [a.alert_id for a in alerts],
+        "stats": {"persistent_cells": sum(1 for x in cells if x[3] == 1), "recent_cells": sum(1 for x in cells if x[3] == 2),
+                  "changed_ha": round(sum(x[10] for x in cells) * 0.04, 1)},
+        "columns": ["lon", "lat", "ground_m", "class (1 persistent, 2 recent)", "hv_diff_12_db", "hv_diff_23_db", "hv_diff_13_db",
+                    "share_below_t12", "share_below_t23", "share_below_t13", "changed_px (20 m)", "alert index"],
+    }

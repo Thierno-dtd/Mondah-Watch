@@ -453,3 +453,14 @@ def forest3d_scene(request):
         raise Http404
     except forest3d.Forest3DUnavailable as e:
         return _bad(str(e), 503, "forest3dUnavailable")
+
+
+@api_view(["GET"])
+def time3d_scene(request):
+    from . import forest3d
+    try:
+        return JsonResponse(forest3d.time_scene(request.GET.get("zone", "mondah")))
+    except Zone.DoesNotExist:
+        raise Http404
+    except forest3d.Forest3DUnavailable as e:
+        return _bad(str(e), 503, "forest3dUnavailable")

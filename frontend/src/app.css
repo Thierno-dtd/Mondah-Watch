@@ -539,5 +539,21 @@ select:disabled { border-color: var(--g-200); color: var(--g-500); }
 .f3d-cams { margin: 8px 0 2px; gap: 0; }
 .f3d-legend { position: static; width: auto; border: 0; border-top: var(--line-ink); }
 .f3d-note { color: var(--ink); font-weight: 400; }
-.f3d-panel .facts { grid-template-columns: 1fr auto; }
+.f3d-panel .facts { grid-template-columns: minmax(0, 1fr) auto; }
 .f3d-panel .facts dd { white-space: nowrap; }
+.f3d-panel .pcard .facts dd { white-space: normal; max-width: 150px; }
+
+/* Time 3D */
+.f3d-mode { margin: 10px 0 8px; }
+.t3d { display: grid; gap: 8px; }
+.t3d .seg { margin-top: 0; }
+.t3d-dates { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; }
+.t3d-dates legend { font-size: var(--fs-xs); color: var(--g-700); padding: 0; margin-bottom: 2px; }
+.t3d-dates .switch small { margin-left: auto; font-weight: 400; color: var(--g-500); }
+.t3d-dates .switch.is-off span { color: var(--g-500); }
+.t3d-reveal { font-size: var(--fs-xs); align-self: center; margin-left: 8px; }
+.t3d-cmp { display: grid; gap: 6px; }
+.t3d-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: 1px; }
+.ml-key.t3d-plane { background: rgba(255,255,255,0.5); border: 1px solid var(--ink); }
+.ml-key.t3d-link { height: 2px; background: rgb(230,0,18); align-self: center; }
+.ml-key.t3d-future { background: rgba(110,60,160,0.25); border: 2px solid rgb(110,60,160); }

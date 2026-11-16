@@ -85,3 +85,19 @@ class Forest3DTests(TestCase):
 
     def test_unknown_zone_is_404(self):
         self.assertEqual(self.client.get("/api/forest3d?zone=nowhere").status_code, 404)
+
+    def test_time_scene_holds_only_measured_values(self):
+        r = self.client.get("/api/time3d?zone=study-area")
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        self.assertEqual(len(d["dates"]), 3)
+        self.assertGreater(len(d["cells"]), 0)
+        for c in d["cells"]:
+            self.assertIn(c[3], (1, 2))
+            self.assertGreater(c[10], 0)
+            for share in c[7:10]:
+                self.assertTrue(share is None or 0 <= share <= 1)
+        persistent = [c for c in d["cells"] if c[3] == 1 and c[7] is not None]
+        # a persistent cell holds pixels below the first-pair threshold by definition
+        self.assertTrue(all(c[7] > 0 for c in persistent))
+        self.assertEqual(d["stats"]["persistent_cells"] + d["stats"]["recent_cells"], len(d["cells"]))
