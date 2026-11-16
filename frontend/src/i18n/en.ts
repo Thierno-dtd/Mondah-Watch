@@ -183,12 +183,22 @@ export const en = {
     },
   },
   legend: {
+    terrain3d: "Relief, AWS Terrain Tiles, exaggerated × {{x}}", alerts3d: "Alert volumes: height ∝ HV drop, not a physical height", buildings3d: "Buildings with an OSM height or levels tag",
     aria: "Map legend", titleReal: "Real observations", titleHypo: "Real data and hypothetical scenario",
     satellite: "Optical mosaic, Sentinel-2 cloudless 2023 (EOX), background only", vector: "OpenStreetMap map, background only", relief: "Shaded relief, AWS Terrain Tiles",
     worldcover: "{{name}}, ESA WorldCover 2021", radarLatest: "NISAR {{layer}}, latest observation", range: "{{lo}} to {{hi}} {{unit}}",
     changes: "Changes detected: persistent, recent only", alertsLevel: "Candidate alerts (real): high, medium, low", alertsConfidence: "alert confidence 0 to 1",
     zones: "Analysis zones, OpenStreetMap boundaries", hypo: "Hypothetical", hypoParams: "+{{horizon}}, intensity × {{i}}, spread {{s}} m/month",
     diffRange: "−0.3 to +0.3 change of index", indexRange: "index 0 to 1", hypoNote: "Not a forecast. Never stored, never in alerts or statistics.",
+  },
+  v3d: {
+    enter: "3D view", exit: "Exit 3D", aria: "3D view settings", title: "3D view", exaggeration: "Relief exaggeration",
+    buildings: "Buildings with a known height", buildingsLoading: "Loading buildings…",
+    buildingsError: "Buildings could not be loaded; the 3D view shows the terrain and alerts only.",
+    buildingsNote: "{{n}} OpenStreetMap buildings carry a height or a number of levels (3 m per level). Others have no known height and stay flat.",
+    notes: "Relief is terrain elevation, not tree height. Alert volumes are proportional to the HV drop (25 m per dB): a visual cue, not a physical height or a wood volume.",
+    overview: "Overview of the study area", howto: "Rotate: right-click drag, Ctrl + drag, two-finger twist, or the compass. Tilt: right-click drag up and down.",
+    terrainError: "The relief could not be loaded; back to the 2D map.",
   },
   strip: {
     aria: "Time: real observations, latest observation and hypothetical future", real: "Real observations", future: "Hypothetical horizons, square-root time scale",

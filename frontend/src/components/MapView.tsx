@@ -37,6 +37,9 @@ type Props = {
   threeD: boolean;
   showAlerts: boolean;
   context: Context;
+  view3d: { on: boolean; exaggeration: number; buildings: boolean; overviewKey: number };
+  buildings3d: GeoJSON.FeatureCollection | null;
+  onTerrainError: () => void;
 };
 
 export const BUPU = ["#f7fcfd", "#e0ecf4", "#bfd3e6", "#9ebcda", "#8c96c6", "#8c6bb1", "#88419d", "#810f7c", "#4d004b"];
@@ -124,6 +127,27 @@ function addOverlays(map: MLMap) {
   map.addLayer({ id: "inspect-dot", type: "circle", source: "inspect", paint: { "circle-radius": 1.5, "circle-color": "#111111" } });
 }
 
+function add3d(map: MLMap) {
+  map.addLayer({
+    id: "alerts-3d", type: "fill-extrusion", source: "alerts", layout: { visibility: "none" },
+    paint: {
+      "fill-extrusion-color": levelExpr(),
+      "fill-extrusion-height": ["*", ["abs", ["get", "hv_drop_db"]], 25],
+      "fill-extrusion-base": 0,
+      "fill-extrusion-opacity": 0.85,
+    },
+  });
+  map.addSource("buildings3d", { type: "geojson", data: EMPTY });
+  map.addLayer({
+    id: "buildings-3d", type: "fill-extrusion", source: "buildings3d", minzoom: 12, layout: { visibility: "none" },
+    paint: {
+      "fill-extrusion-color": ["case", ["==", ["get", "height_source"], "height"], "#d9d4cc", "#c9c1b8"],
+      "fill-extrusion-height": ["get", "height_m"],
+      "fill-extrusion-opacity": 0.9,
+    },
+  });
+}
+
 function addPoints(map: MLMap) {
   map.addSource("alert-points", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "id" });
   map.addLayer({
@@ -164,7 +188,7 @@ export function MapView(p: Props) {
     const b = new maplibregl.Map({ container: bRef.current, style: baseStyle(p.secondary ?? p.primary, p.opacity), ...common, interactive: true });
     for (const m of [a, b]) {
       m.addControl(new maplibregl.AttributionControl({ compact: window.innerWidth < 820 }), "bottom-right");
-      m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+      m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
     }
     a.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 120 }), window.innerWidth < 820 ? "top-left" : "bottom-left");
     maps.current = { a, b };
@@ -182,6 +206,11 @@ export function MapView(p: Props) {
     const onLoad = (m: MLMap) => () => {
       addPoints(m);
       addOverlays(m);
+      add3d(m);
+      m.on("error", (e) => {
+        const src = (e as unknown as { sourceId?: string }).sourceId;
+        if (src === "dem") cb.current.onTerrainError();
+      });
       if (!m.hasImage("hatch")) m.addImage("hatch", hatchImage());
       for (const id of ["alerts-point", "alerts-fill"]) {
         m.on("click", id, (e) => {
@@ -320,7 +349,7 @@ export function MapView(p: Props) {
     const a = maps.current.a;
     if (!ready || !a || !p.focus) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    a.fitBounds(p.focus.bbox as maplibregl.LngLatBoundsLike, { padding: 160, maxZoom: 13.5, duration: reduce ? 0 : 900 });
+    a.fitBounds(p.focus.bbox as maplibregl.LngLatBoundsLike, { padding: 160, maxZoom: 13.5, duration: reduce ? 0 : 1200, ...(p.view3d.on ? { pitch: 60, bearing: a.getBearing() } : {}) });
   }, [ready, p.focus]);
 
   useEffect(() => {
@@ -381,9 +410,53 @@ export function MapView(p: Props) {
     }
     ov.setProps({ layers });
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (p.threeD) { a.dragRotate.enable(); b.dragRotate.enable(); a.easeTo({ pitch: 55, bearing: -18, duration: reduce ? 0 : 900 }); }
-    else { a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 600 }); a.dragRotate.disable(); b.dragRotate.disable(); }
+    if (!p.view3d.on) {
+      if (p.threeD) { a.dragRotate.enable(); b.dragRotate.enable(); a.easeTo({ pitch: 55, bearing: -18, duration: reduce ? 0 : 900 }); }
+      else { a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 600 }); a.dragRotate.disable(); b.dragRotate.disable(); }
+    }
   }, [loaded.a, loaded.b, p.threeD, p.columns, p.alerts, p.showAlerts, p.context.alerts]);
+
+  useEffect(() => {
+    const a = maps.current.a;
+    if (!a || !loaded.a || !loaded.b) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const m of live()) {
+      try {
+        if (p.view3d.on) {
+          m.setTerrain({ source: "dem", exaggeration: p.view3d.exaggeration });
+          m.dragRotate.enable();
+          m.touchZoomRotate.enableRotation();
+          m.keyboard.enable();
+        } else {
+          m.setTerrain(null);
+          if (!p.threeD) { m.dragRotate.disable(); m.touchZoomRotate.disableRotation(); }
+        }
+        if ("setSky" in m) (m as unknown as { setSky: (s: unknown) => void }).setSky(p.view3d.on ? { "sky-color": "#bcd4e6", "horizon-color": "#eef3f6", "fog-color": "#eef3f6", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.2 } : {});
+      } catch {
+        cb.current.onTerrainError();
+      }
+      const vis = (id: string, on: boolean) => { if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", on ? "visible" : "none"); };
+      vis("alerts-3d", p.view3d.on && p.context.alerts && p.showAlerts);
+      vis("buildings-3d", p.view3d.on && p.view3d.buildings);
+      if (m.getLayer("hillshade")) m.setPaintProperty("hillshade", "hillshade-exaggeration", p.view3d.on ? 0.2 : 0.35);
+    }
+    if (p.view3d.on) a.easeTo({ pitch: 62, bearing: a.getBearing() || -25, duration: reduce ? 0 : 1200 });
+    else if (!p.threeD) a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 800 });
+  }, [loaded.a, loaded.b, p.view3d.on, p.view3d.exaggeration, p.view3d.buildings, p.context.alerts, p.showAlerts]);
+
+  useEffect(() => {
+    const a = maps.current.a;
+    if (!a || !loaded.a || p.view3d.overviewKey === 0) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    a.fitBounds(p.bbox as maplibregl.LngLatBoundsLike, { padding: 24, pitch: p.view3d.on ? 50 : 0, bearing: 0, duration: reduce ? 0 : 1600 });
+  }, [p.view3d.overviewKey]);
+
+  useEffect(() => {
+    for (const m of live()) {
+      const src = m.getSource("buildings3d") as GeoJSONSource | undefined;
+      if (src) src.setData(p.buildings3d ?? EMPTY);
+    }
+  }, [loaded.a, loaded.b, p.buildings3d]);
 
   const comparing = p.secondary !== null;
   const vertical = p.swipe.orientation === "vertical";

@@ -432,3 +432,12 @@ def scenario_image(request):
     resp = HttpResponse(buf.getvalue(), content_type="image/png")
     resp["Cache-Control"] = "public, max-age=600"
     return resp
+
+
+@api_view(["GET"])
+def buildings(request):
+    from science.reference import osm_buildings_with_height
+    try:
+        return JsonResponse(osm_buildings_with_height())
+    except Exception as e:  # Overpass unreachable: the 3D view falls back to flat footprints
+        return _bad(f"Buildings unavailable: {type(e).__name__}", 503, "buildingsUnavailable")

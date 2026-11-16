@@ -107,3 +107,49 @@ def rasterize_lines(fc: dict, win: Window) -> np.ndarray:
         return np.zeros(win.shape, dtype=bool)
     return rasterize(shapes, out_shape=win.shape, transform=win.transform,
                      all_touched=True, dtype=np.uint8).astype(bool)
+
+
+def osm_buildings_with_height(out: Path | None = None) -> dict:
+    """OSM buildings in the study bbox that carry a height or a number of levels.
+
+    Only these can be extruded honestly. height_m is the tagged height when present,
+    otherwise levels x 3 m, and the property `height_source` says which. Buildings without
+    either tag are not included: their height is unknown and is never invented."""
+    out = Path(out or REFERENCE_DIR / "osm_buildings_height.geojson")
+    if out.exists():
+        return json.loads(out.read_text())
+    s, w, n, e = BBOX[1], BBOX[0], BBOX[3], BBOX[2]
+    q = (f'[out:json][timeout:180];(way["building"]["height"]({s},{w},{n},{e});'
+         f'way["building"]["building:levels"]({s},{w},{n},{e}););out geom tags;')
+    payload = overpass(q)
+    feats = []
+    for el in payload.get("elements", []):
+        geom = el.get("geometry")
+        if el.get("type") != "way" or not geom or len(geom) < 4:
+            continue
+        tags = el.get("tags", {})
+        height, source = None, None
+        try:
+            height = float(str(tags.get("height", "")).replace("m", "").strip())
+            source = "height"
+        except ValueError:
+            pass
+        if height is None:
+            try:
+                height = float(tags["building:levels"]) * 3.0
+                source = "levels"
+            except (KeyError, ValueError):
+                continue
+        if not (0 < height < 400):
+            continue
+        ring = [(p["lon"], p["lat"]) for p in geom]
+        if ring[0] != ring[-1]:
+            ring.append(ring[0])
+        feats.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
+                      "properties": {"osm_id": el["id"], "height_m": round(height, 1), "height_source": source,
+                                     "levels": tags.get("building:levels")}})
+    fc = {"type": "FeatureCollection", "features": feats, "attribution": "© OpenStreetMap contributors, ODbL",
+          "note": "Only buildings with a height or building:levels tag; levels converted at 3 m per level."}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(fc))
+    return fc

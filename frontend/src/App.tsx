@@ -17,6 +17,8 @@ import { fmt, shortDate } from "./levels";
 import { useTranslation } from "react-i18next";
 import { LanguageSwitch } from "./components/LanguageSwitch";
 import { errorText } from "./api";
+import { VIEW3D_DEFAULT, View3DControls, type View3D } from "./components/View3DControls";
+import { Box } from "lucide-react";
 import "./app.css";
 
 type Inspector = "alert" | "point" | "area";
@@ -96,6 +98,14 @@ export default function App() {
   const [fullscreen, setFullscreen] = useState(false);
   const [scn, setScn] = useState<ScenarioState>(SCENARIO_DEFAULT);
   const [scnMeta, setScnMeta] = useState<ScenarioMeta | null>(null);
+  const [view3d, setView3d] = useState<View3D>(VIEW3D_DEFAULT);
+  const [buildings3d, setBuildings3d] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [buildingsError, setBuildingsError] = useState(false);
+  const [terrainError, setTerrainError] = useState(false);
+  useEffect(() => {
+    if (!view3d.on || buildings3d || buildingsError) return;
+    getJSON<GeoJSON.FeatureCollection>("/api/buildings").then(setBuildings3d).catch(() => setBuildingsError(true));
+  }, [view3d.on, buildings3d, buildingsError]);
   const [columns, setColumns] = useState<{ points: [number, number, number][]; cellM: number } | null>(null);
 
   useEffect(() => {
@@ -338,6 +348,9 @@ export default function App() {
               <button className="tool" onClick={() => setSwipeReset((r) => r + 1)}><RotateCcw size={14} strokeWidth={1.5} />{t("tools.centre")}</button>
             </>
           )}
+          <button className={`tool ${view3d.on ? "is-on" : ""}`} aria-pressed={view3d.on} onClick={() => { setTerrainError(false); setView3d((v) => ({ ...v, on: !v.on })); }}>
+            <Box size={14} strokeWidth={1.5} />{view3d.on ? t("v3d.exit") : t("v3d.enter")}
+          </button>
           <button className="tool" onClick={toggleFullscreen} aria-pressed={fullscreen}>
             {fullscreen ? <Shrink size={14} strokeWidth={1.5} /> : <Expand size={14} strokeWidth={1.5} />}{fullscreen ? t("tools.exitFullscreen") : t("tools.fullscreen")}
           </button>
@@ -372,12 +385,18 @@ export default function App() {
             threeD={mode === "future" && scn.threeD}
             showAlerts={mode !== "future" || scn.showAlerts}
             context={mode === "historical" ? { ...ctx, radar: true } : ctx}
+            view3d={view3d}
+            buildings3d={buildings3d}
+            onTerrainError={() => { setTerrainError(true); setView3d((v) => ({ ...v, on: false })); }}
           />
         )}
         {tileError && <p className="map-error" role="alert">{t("map.tileError")}</p>}
+        {terrainError && <p className="map-error" role="alert">{t("v3d.terrainError")}</p>}
+        <View3DControls v={view3d} onChange={setView3d} nBuildings={buildings3d ? buildings3d.features.length : null} buildingsError={buildingsError} />
         {m && spec && (
           <MapLegend mode={mode} layerLabel={t(`layers.${layer}.label`, { defaultValue: spec.label })} layerStops={spec.stops} layerRange={spec.range} layerUnit={spec.unit}
-            before={before} after={after} latest={latest} scn={scn} ctx={ctx} ctxSpecs={m.context_layers ?? {}} changeSpec={m.layers.alerts} />
+            before={before} after={after} latest={latest} scn={scn} ctx={ctx} ctxSpecs={m.context_layers ?? {}} changeSpec={m.layers.alerts}
+            view3d={view3d.on ? { exaggeration: view3d.exaggeration, buildings: view3d.buildings } : null} />
         )}
         {m && (
           <TimeStrip acquisitions={m.acquisitions} mode={mode} before={before} after={after} latest={latest}

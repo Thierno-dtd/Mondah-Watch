@@ -522,3 +522,9 @@ select:disabled { border-color: var(--g-200); color: var(--g-500); }
 
 .top-tag { flex: none; }
 @media (max-width: 1500px) { .top-tag { display: none; } }
+
+/* 3D view panel */
+.view3d { position: absolute; z-index: 4; right: 54px; top: 56px; width: 270px; background: rgba(255, 255, 255, 0.97); border: var(--line-ink); padding: 6px 8px 8px; font-size: var(--fs-xs); display: grid; gap: 4px; }
+.view3d .slider { margin-top: 2px; }
+.view3d .tool { justify-self: start; margin-top: 2px; }
+.ml-bld { background: linear-gradient(180deg, #d9d4cc 50%, #a99f94 50%); }

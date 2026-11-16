@@ -150,5 +150,6 @@ export function applyContext(m: maplibregl.Map, c: Context, alertsAllowed: boole
   const color = c.alertStyle === "confidence" ? colorExprs.confidence : colorExprs.level;
   if (m.getLayer("alerts-fill")) m.setPaintProperty("alerts-fill", "fill-color", color);
   if (m.getLayer("alerts-point")) m.setPaintProperty("alerts-point", "circle-color", color);
+  if (m.getLayer("alerts-3d")) m.setPaintProperty("alerts-3d", "fill-extrusion-color", color);
   if (m.getLayer("alerts-line")) m.setPaintProperty("alerts-line", "line-color", ["case", ["boolean", ["feature-state", "selected"], false], "#111111", color]);
 }

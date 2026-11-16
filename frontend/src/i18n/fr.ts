@@ -185,12 +185,22 @@ export const fr: Messages = {
     },
   },
   legend: {
+    terrain3d: "Relief, AWS Terrain Tiles, exagéré × {{x}}", alerts3d: "Volumes des alertes : hauteur ∝ baisse de HV, pas une hauteur physique", buildings3d: "Bâtiments avec une hauteur ou des étages OSM",
     aria: "Légende de la carte", titleReal: "Observations réelles", titleHypo: "Données réelles et scénario hypothétique",
     satellite: "Mosaïque optique Sentinel-2 cloudless 2023 (EOX), fond seulement", vector: "Plan OpenStreetMap, fond seulement", relief: "Relief ombré, AWS Terrain Tiles",
     worldcover: "{{name}}, ESA WorldCover 2021", radarLatest: "NISAR {{layer}}, dernière observation", range: "{{lo}} à {{hi}} {{unit}}",
     changes: "Changements détectés : persistants, récents seuls", alertsLevel: "Alertes candidates (réelles) : élevé, moyen, faible", alertsConfidence: "confiance des alertes 0 à 1",
     zones: "Zones d'analyse, limites OpenStreetMap", hypo: "Hypothétique", hypoParams: "+{{horizon}}, intensité × {{i}}, extension {{s}} m/mois",
     diffRange: "−0,3 à +0,3 d'écart d'indice", indexRange: "indice 0 à 1", hypoNote: "Pas une prévision. Jamais enregistré, jamais dans les alertes ni les statistiques.",
+  },
+  v3d: {
+    enter: "Vue 3D", exit: "Quitter la 3D", aria: "Réglages de la vue 3D", title: "Vue 3D", exaggeration: "Exagération du relief",
+    buildings: "Bâtiments à hauteur connue", buildingsLoading: "Chargement des bâtiments…",
+    buildingsError: "Les bâtiments n'ont pas pu être chargés ; la vue 3D montre le relief et les alertes seulement.",
+    buildingsNote: "{{n}} bâtiments OpenStreetMap portent une hauteur ou un nombre d'étages (3 m par étage). Les autres n'ont pas de hauteur connue et restent plats.",
+    notes: "Le relief est l'altitude du terrain, pas la hauteur des arbres. Les volumes des alertes sont proportionnels à la baisse de HV (25 m par dB) : un repère visuel, ni une hauteur physique ni un volume de bois.",
+    overview: "Vue d'ensemble de la zone d'étude", howto: "Rotation : clic droit glissé, Ctrl + glisser, torsion à deux doigts ou la boussole. Inclinaison : clic droit glissé vers le haut ou le bas.",
+    terrainError: "Le relief n'a pas pu être chargé ; retour à la carte 2D.",
   },
   strip: {
     aria: "Temps : observations réelles, dernière observation et futur hypothétique", real: "Observations réelles", future: "Horizons hypothétiques (échelle en racine carrée)",

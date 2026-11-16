@@ -270,9 +270,10 @@ export function ScenarioPanel({ meta, state, onState, lastDate }: { meta: Scenar
 
 const PUOR = ["#7f3b08", "#b35806", "#e08214", "#fdb863", "#f7f7f7", "#b2abd2", "#8073ac", "#542788", "#2d004b"];
 
-export function MapLegend({ mode, layerLabel, layerStops, layerRange, layerUnit, before, after, latest, scn, ctx, ctxSpecs, changeSpec }: {
+export function MapLegend({ mode, layerLabel, layerStops, layerRange, layerUnit, before, after, latest, scn, ctx, ctxSpecs, changeSpec, view3d }: {
   mode: Mode; layerLabel: string; layerStops?: string[]; layerRange?: [number, number]; layerUnit: string;
   before: string; after: string; latest: string; scn: ScenarioState; ctx: Context; ctxSpecs: Record<string, LayerSpec>; changeSpec?: LayerSpec;
+  view3d: { exaggeration: number; buildings: boolean } | null;
 }) {
   const { t } = useTranslation();
   const lt = useLayerText();
@@ -323,6 +324,13 @@ export function MapLegend({ mode, layerLabel, layerStops, layerRange, layerUnit,
         <div className="ml-ramp"><span className="ml-bar" style={{ background: `linear-gradient(90deg, ${CONFIDENCE_RAMP.join(",")})` }} /><span className="num">{t("legend.alertsConfidence")}</span></div>
       )}
       {ctx.zones && <div className="ml-row"><span className="ml-key ml-zone" aria-hidden="true" /><span>{t("legend.zones")}</span></div>}
+      {view3d && (
+        <>
+          <div className="ml-row"><span className="ml-key ml-relief" aria-hidden="true" /><span>{t("legend.terrain3d", { x: fmt(view3d.exaggeration, 1) })}</span></div>
+          {alertsOn && <div className="ml-row"><span className="ml-key ml-multi" aria-hidden="true"><i style={{ background: "#e60012" }} /></span><span>{t("legend.alerts3d")}</span></div>}
+          {view3d.buildings && <div className="ml-row"><span className="ml-key ml-bld" aria-hidden="true" /><span>{t("legend.buildings3d")}</span></div>}
+        </>
+      )}
       {mode === "future" && (
         <>
           <div className="ml-row"><span className="ml-key ml-hypo" aria-hidden="true" /><span><strong>{t("legend.hypo")}</strong>: {t("legend.hypoParams", { horizon: t(`horizon.${scn.horizon}`), i: fmt(scn.intensity, 1), s: scn.spread })}</span></div>
