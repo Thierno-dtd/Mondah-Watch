@@ -144,8 +144,8 @@ def tile(request, layer, key, z, x, y):
     return resp
 
 
-def _bad(msg, status=400):
-    return JsonResponse({"error": msg}, status=status)
+def _bad(msg, status=400, code=None):
+    return JsonResponse({"error": msg, **({"code": code} if code else {})}, status=status)
 
 
 @api_view(["GET"])
@@ -153,11 +153,11 @@ def point(request):
     try:
         lon, lat = float(request.GET["lon"]), float(request.GET["lat"])
     except (KeyError, ValueError):
-        return _bad("Give lon and lat as decimal degrees.")
+        return _bad("Give lon and lat as decimal degrees.", code="badPoint")
     try:
         out = analysis.point(lon, lat)
     except analysis.AnalysisError as e:
-        return _bad(str(e), 422)
+        return _bad(str(e), 422, e.code)
     from shapely.geometry import Point, shape as shp
     pt = Point(lon, lat)
     out["zones"] = [z.slug for z in Zone.objects.all() if shp(z.geometry).contains(pt)]
@@ -169,9 +169,9 @@ def analyze(request):
     try:
         out = analysis.polygon(request.data)
     except analysis.AnalysisError as e:
-        return _bad(str(e), 422)
+        return _bad(str(e), 422, e.code)
     except (KeyError, TypeError, ValueError, AttributeError) as e:
-        return _bad(f"Could not read the geometry: {e}")
+        return _bad(f"Could not read the geometry: {e}", code="badGeometry")
     from shapely.geometry import shape as shp
     from shapely.ops import unary_union
     payload = request.data
@@ -264,7 +264,7 @@ def alert_validate(request, alert_id):
     a = _alert_or_404(alert_id)
     verdict = request.data.get("verdict")
     if verdict not in dict(Validation.VERDICTS):
-        return _bad("verdict must be confirmed, rejected or uncertain.")
+        return _bad("verdict must be confirmed, rejected or uncertain.", code="badVerdict")
     note = str(request.data.get("note", ""))[:2000]
     Validation.objects.create(alert=a, verdict=verdict, note=note)
     a.status = verdict
@@ -358,7 +358,7 @@ def pipeline_run(request):
     try:
         run = runner.start_in_background("app")
     except RuntimeError as e:
-        return _bad(str(e), 409)
+        return _bad(str(e), 409, "pipelineBusy")
     return JsonResponse({"id": run.pk, "state": run.state}, status=202)
 
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import maplibregl, { type Map as MLMap, type RasterTileSource, type GeoJSONSource, type ImageSource, type StyleSpecification } from "maplibre-gl";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { ColumnLayer } from "@deck.gl/layers";
@@ -142,6 +143,7 @@ function addPoints(map: MLMap) {
 }
 
 export function MapView(p: Props) {
+  const { t } = useTranslation();
   const wrap = useRef<HTMLDivElement>(null);
   const aRef = useRef<HTMLDivElement>(null);
   const bRef = useRef<HTMLDivElement>(null);
@@ -208,7 +210,7 @@ export function MapView(p: Props) {
       });
       m.on("error", (e) => {
         const src = (e as unknown as { sourceId?: string }).sourceId;
-        if (src === "radar") cb.current.onTileError("Radar tiles failed to load from the API.");
+        if (src === "radar") cb.current.onTileError("tiles");
       });
       setLoaded((s) => ({ ...s, [m === a ? "a" : "b"]: true }));
     };
@@ -413,7 +415,7 @@ export function MapView(p: Props) {
 
   return (
     <div className="map-wrap" ref={wrap}>
-      <div ref={aRef} className="map-canvas" aria-label="Radar map" role="region" />
+      <div ref={aRef} className="map-canvas" aria-label={t("map.aria")} role="region" />
       <div
         ref={bRef}
         className="map-canvas map-after"
@@ -427,23 +429,23 @@ export function MapView(p: Props) {
             className="seam-handle"
             role="slider"
             tabIndex={0}
-            aria-label="Before and after divider"
+            aria-label={t("review.divider")}
             aria-orientation={vertical ? "horizontal" : "vertical"}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(seam)}
-            aria-valuetext={`${Math.round(seam)}% of the map shows ${p.seamLabels[0]}`}
+            aria-valuetext={t("map.seamValue", { pct: Math.round(seam), label: p.seamLabels[0] })}
             onKeyDown={onSeamKey}
             onPointerDown={onSeamDrag}
           />
           <span className={`seam-tag seam-right num ${p.seamHypo ? "seam-tag-hypo" : ""}`}>{p.seamLabels[1]}</span>
         </div>
       )}
-      {!ready && <div className="map-loading" role="status">Loading map…</div>}
+      {!ready && <div className="map-loading" role="status">{t("map.loading")}</div>}
       {p.drawing && (
         <div className="draw-help" role="status">
-          Click to add corners. Double-click or Enter to finish, Backspace to undo, Escape to cancel.
-          <button className="btn-primary" onClick={finishDraw}>Finish</button>
+          {t("map.drawHelp")}
+          <button className="btn-primary" onClick={finishDraw}>{t("map.finish")}</button>
         </div>
       )}
     </div>

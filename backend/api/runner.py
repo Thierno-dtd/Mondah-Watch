@@ -57,6 +57,12 @@ def _stamp(path, key: str) -> None:
     path.write_text(json.dumps(data, indent=2))
 
 
+def say(step: StepRun, key: str, text: str, **params) -> str:
+    """Record a translatable message key with its parameters next to the English text."""
+    step.detail = {**(step.detail or {}), "i18n": {"key": key, "params": params}}
+    return text
+
+
 def is_running() -> bool:
     return PipelineRun.objects.filter(state__in=("queued", "running")).exists()
 
@@ -105,6 +111,7 @@ def execute(run: PipelineRun) -> PipelineRun:
             step.state, step.message = "cached", str(c)[:500]
         except Exception as e:  # recorded, then the run stops
             step.state, step.message = "failed", f"{type(e).__name__}: {e}"[:500]
+            say(step, "failed", step.message, error=step.message)
             step.log += traceback.format_exc()
             run.state, run.error = "failed", step.message
         finally:
@@ -133,25 +140,26 @@ def step_search(step: StepRun, ctx: dict) -> str:
     usable = [p for p in found if p["usable"]]
     new = [p for p in usable if not p["local"]]
     step.detail = {"found": len(found), "usable": len(usable), "usable_not_local": [p["date"] for p in new]}
-    return f"{len(found)} GCOV products on track {pl.TRACK} frame {pl.FRAME}; {len(usable)} usable; {len(new)} usable not downloaded."
+    return say(step, "searchDone", f"{len(found)} GCOV products on track {pl.TRACK} frame {pl.FRAME}; {len(usable)} usable; {len(new)} usable not downloaded.",
+               found=len(found), track=pl.TRACK, frame=pl.FRAME, usable=len(usable), new=len(new))
 
 
 def step_download(step: StepRun, ctx: dict) -> str:
     cred = pl.credentials()
     if cred is None:
-        raise Skip("No NASA Earthdata credentials (EARTHDATA_TOKEN, EARTHDATA_USERNAME/PASSWORD or .netrc); processing local products only.")
+        raise Skip(say(step, "noCredentials", "No NASA Earthdata credentials (EARTHDATA_TOKEN, EARTHDATA_USERNAME/PASSWORD or .netrc); processing local products only."))
     found = ctx.get("search")
     if found is None:
-        raise Skip("Search did not run; nothing to download.")
+        raise Skip(say(step, "noSearch", "Search did not run; nothing to download."))
     local_dates = sorted(p["date"] for p in found if p["usable"] and p["local"])
     newest = local_dates[-1] if local_dates else ""
     todo = [p for p in found if p["usable"] and not p["local"] and p["date"] > newest][:MAX_DOWNLOADS]
     if not todo:
-        raise Skip("No usable product newer than the local ones.")
+        raise Skip(say(step, "nothingNew", "No usable product newer than the local ones."))
     step.products = [p["granule_id"] for p in todo]
     step.save(update_fields=["products"])
     done = pl.download(todo, RAW_DIR)
-    return f"Downloaded {len(done)} product(s) with credentials from {cred['source']}."
+    return say(step, "downloaded", f"Downloaded {len(done)} product(s) with credentials from {cred['source']}.", n=len(done), source=cred["source"])
 
 
 def step_ingest(step: StepRun, ctx: dict) -> str:
@@ -182,8 +190,9 @@ def step_ingest(step: StepRun, ctx: dict) -> str:
     ctx["granules"] = pl.granules_for(ctx["dates"])
     step.detail = {"analysis_dates": ctx["dates"]}
     if n_cached == len(paths):
-        raise Cached(f"{len(paths)} products already ingested; analysis dates {', '.join(ctx['dates'])}.")
-    return f"{len(paths) - n_cached} product(s) ingested, {n_cached} from cache; analysis dates {', '.join(ctx['dates'])}."
+        raise Cached(say(step, "ingestCached", f"{len(paths)} products already ingested; analysis dates {', '.join(ctx['dates'])}.", n=len(paths), dates=ctx["dates"]))
+    return say(step, "ingested", f"{len(paths) - n_cached} product(s) ingested, {n_cached} from cache; analysis dates {', '.join(ctx['dates'])}.",
+               n=len(paths) - n_cached, cached=n_cached, dates=ctx["dates"])
 
 
 def _reference(ctx: dict) -> dict:
@@ -198,12 +207,12 @@ def step_harmonise(step: StepRun, ctx: dict) -> str:
     k = pl.key("harmonise", ctx["granules"])
     step.products = ctx["granules"]
     if _cached_key(PROCESSED_DIR / "harmonisation.json") == k and (PROCESSED_DIR / "change" / "stable_forest.tif").exists():
-        raise Cached("Harmonisation unchanged for these three products.")
+        raise Cached(say(step, "harmoniseCached", "Harmonisation unchanged for these three products."))
     harm = step_harmonize(_reference(ctx), ctx["dates"])
     _stamp(PROCESSED_DIR / "harmonisation.json", k)
     ctx["recomputed"] = True
     offs = ", ".join(f"{d}: HV {v['hv']['offset_db']:+.2f} dB" for d, v in harm["dates"].items())
-    return f"Offsets on {harm['stable_area_km2']} km² of stable forest. {offs}."
+    return say(step, "harmonised", f"Offsets on {harm['stable_area_km2']} km² of stable forest. {offs}.", km2=harm["stable_area_km2"], offsets=offs)
 
 
 def step_detect(step: StepRun, ctx: dict) -> str:
@@ -211,7 +220,7 @@ def step_detect(step: StepRun, ctx: dict) -> str:
     k = pl.key("detect", ctx["granules"])
     step.products = ctx["granules"]
     if not ctx.get("recomputed") and _cached_key(PROCESSED_DIR / "summary.json") == k:
-        raise Cached("Change detection unchanged for these three products.")
+        raise Cached(say(step, "detectCached", "Change detection unchanged for these three products."))
     res = detect(_reference(ctx), ctx["dates"])
     _stamp(PROCESSED_DIR / "summary.json", k)
     ctx["recomputed"] = True
@@ -219,7 +228,7 @@ def step_detect(step: StepRun, ctx: dict) -> str:
     change_figure(res, FIGURES_DIR / "01_change_map.png")
     alert_chips_figure(res, FIGURES_DIR / "02_top_alerts.png")
     a = res["summary"]["alerts"]
-    return f"{a['count']} alerts, {a['area_ha_total']} ha of persistent change."
+    return say(step, "detected", f"{a['count']} alerts, {a['area_ha_total']} ha of persistent change.", n=a["count"], ha=a["area_ha_total"])
 
 
 def step_classify(step: StepRun, ctx: dict) -> str:
@@ -228,11 +237,12 @@ def step_classify(step: StepRun, ctx: dict) -> str:
     k = pl.key("classify", ctx["granules"])
     path = PROCESSED_DIR / "classification_metrics.json"
     if not ctx.get("recomputed") and _cached_key(path) == k:
-        raise Cached("Classification unchanged for these three products.")
+        raise Cached(say(step, "classifyCached", "Classification unchanged for these three products."))
     m = classify.run(dates=ctx["dates"])
     _stamp(path, k)
     classification_figure(m, PROCESSED_DIR / "classification.tif", FIGURES_DIR / "03_classification.png")
-    return f"Agreement with WorldCover on held-out blocks {m['overall_agreement']:.1%}, kappa {m['kappa']:.2f}."
+    return say(step, "classified", f"Agreement with WorldCover on held-out blocks {m['overall_agreement']:.1%}, kappa {m['kappa']:.2f}.",
+               agreement=round(m["overall_agreement"] * 100, 1), kappa=round(m["kappa"], 2))
 
 
 def step_publish(step: StepRun, ctx: dict) -> str:
@@ -247,4 +257,5 @@ def step_publish(step: StepRun, ctx: dict) -> str:
     analysis.dates.cache_clear()
     analysis.grid.cache_clear()
     views._STATS_CACHE.clear()
-    return out.getvalue().strip()
+    from .models import Acquisition, Alert, Zone
+    return say(step, "published", out.getvalue().strip(), acq=Acquisition.objects.count(), zones=Zone.objects.count(), alerts=Alert.objects.count())

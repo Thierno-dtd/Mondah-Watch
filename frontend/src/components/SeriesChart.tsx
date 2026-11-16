@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { fmt, shortDate } from "../levels";
 
 export type SeriesPoint = { date: string; hh_db: number | null; hv_db: number | null };
@@ -8,9 +9,10 @@ const H = 150;
 const M = { l: 34, r: 40, t: 10, b: 22 };
 
 export function SeriesChart({ series, label }: { series: SeriesPoint[]; label: string }) {
+  const { t } = useTranslation();
   const [hover, setHover] = useState<number | null>(null);
   const vals = series.flatMap((s) => [s.hh_db, s.hv_db]).filter((v): v is number => v !== null);
-  if (series.length === 0 || vals.length === 0) return <p className="empty">No valid backscatter here.</p>;
+  if (series.length === 0 || vals.length === 0) return <p className="empty">{t("chart.noData")}</p>;
   const t0 = Date.parse(series[0].date);
   const t1 = Date.parse(series[series.length - 1].date);
   const lo = Math.floor(Math.min(...vals) - 1);
@@ -26,7 +28,7 @@ export function SeriesChart({ series, label }: { series: SeriesPoint[]; label: s
 
   return (
     <figure className="series">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label}: HH and HV backscatter at ${series.length} dates`}
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("chart.aria", { label, n: series.length })}
         onMouseLeave={() => setHover(null)}>
         {ticks.map((v) => (
           <g key={v}>
@@ -54,14 +56,14 @@ export function SeriesChart({ series, label }: { series: SeriesPoint[]; label: s
       {hover !== null && (
         <div className="tip num" style={{ left: `${(x(series[hover].date) / W) * 100}%` }}>
           <strong>{shortDate(series[hover].date)}</strong>
-          <span>HV {series[hover].hv_db === null ? "no data" : `${fmt(series[hover].hv_db!, 2)} dB`}</span>
-          <span>HH {series[hover].hh_db === null ? "no data" : `${fmt(series[hover].hh_db!, 2)} dB`}</span>
+          <span>HV {series[hover].hv_db === null ? t("common.noData") : `${fmt(series[hover].hv_db!, 2)} dB`}</span>
+          <span>HH {series[hover].hh_db === null ? t("common.noData") : `${fmt(series[hover].hh_db!, 2)} dB`}</span>
         </div>
       )}
       <table className="sr-only">
         <caption>{label}</caption>
-        <thead><tr><th>Date</th><th>HH dB</th><th>HV dB</th></tr></thead>
-        <tbody>{series.map((s) => <tr key={s.date}><td>{s.date}</td><td>{s.hh_db ?? "no data"}</td><td>{s.hv_db ?? "no data"}</td></tr>)}</tbody>
+        <thead><tr><th>{t("chart.date")}</th><th>HH dB</th><th>HV dB</th></tr></thead>
+        <tbody>{series.map((s) => <tr key={s.date}><td>{s.date}</td><td>{s.hh_db ?? t("common.noData")}</td><td>{s.hv_db ?? t("common.noData")}</td></tr>)}</tbody>
       </table>
     </figure>
   );

@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
-import { LANDCOVER_LABELS, fmt, signed } from "../levels";
+import { useTranslation } from "react-i18next";
+import { fmt, signed } from "../levels";
 import { Module } from "./Module";
 import { SeriesChart, type SeriesPoint } from "./SeriesChart";
 
@@ -30,15 +31,8 @@ export type AreaResult = {
   alerts: { id: string; area_ha: number; confidence: number; type: string }[];
 };
 
-const CHANGE_LABELS: Record<string, string> = {
-  no_change: "No candidate change",
-  persistent: "Persistent HV drop (Jul → Sep, still in Oct)",
-  recent: "Recent HV drop (Sep → Oct only)",
-  water: "Water (excluded from detection)",
-  nodata: "No data",
-};
-
 export function Bars({ data, unit }: { data: Record<string, number>; unit: string }) {
+  const { t } = useTranslation();
   const entries = Object.entries(data).filter(([, v]) => v > 0);
   const max = Math.max(...entries.map(([, v]) => v), 1);
   return (
@@ -46,7 +40,7 @@ export function Bars({ data, unit }: { data: Record<string, number>; unit: strin
       <tbody>
         {entries.map(([k, v]) => (
           <tr key={k}>
-            <th scope="row">{LANDCOVER_LABELS[k] ?? k.replace(/_/g, " ")}</th>
+            <th scope="row">{t(`landcover.${k}`, { defaultValue: k.replace(/_/g, " ") })}</th>
             <td className="bars-track"><span style={{ width: `${(v / max) * 100}%` }} /></td>
             <td className="r">{fmt(v, v < 10 ? 1 : 0)} {unit}</td>
           </tr>
@@ -57,21 +51,22 @@ export function Bars({ data, unit }: { data: Record<string, number>; unit: strin
 }
 
 export function PointPanel({ data, loading, error, onClose }: { data: PointResult | null; loading: boolean; error: string | null; onClose: () => void }) {
+  const { t } = useTranslation();
   return (
-    <Module title="Point" id="point" className="module-detail"
-      aside={<button className="icon-link" onClick={onClose} aria-label="Close point inspection"><X size={13} strokeWidth={1.5} />Close</button>}>
-      {loading && <p className="empty" role="status">Reading the rasters at this point…</p>}
+    <Module title={t("point.title")} id="point" className="module-detail"
+      aside={<button className="icon-link" onClick={onClose} aria-label={t("point.closeAria")}><X size={13} strokeWidth={1.5} />{t("common.close")}</button>}>
+      {loading && <p className="empty" role="status">{t("point.loading")}</p>}
       {error && <p className="flag" role="alert">{error}</p>}
       {data && !loading && (
         <>
-          <p className="coords num">{fmt(data.lat, 5)}° N, {fmt(data.lon, 5)}° E · 20 m pixel</p>
-          <SeriesChart series={data.series} label="Backscatter at this pixel" />
+          <p className="coords num">{fmt(data.lat, 5)}° N, {fmt(data.lon, 5)}° E · {t("point.pixel")}</p>
+          <SeriesChart series={data.series} label={t("point.chartLabel")} />
           <dl className="facts num">
-            <dt>HV change Jul → Sep</dt><dd>{data.hv_change_db["12"] === null ? "no data" : `${signed(data.hv_change_db["12"]!)} dB`}</dd>
-            <dt>HV change Sep → Oct</dt><dd>{data.hv_change_db["23"] === null ? "no data" : `${signed(data.hv_change_db["23"]!)} dB`}</dd>
-            <dt>Detection</dt><dd>{CHANGE_LABELS[data.change_class] ?? data.change_class}</dd>
-            <dt>Land cover (WorldCover 2021)</dt><dd>{LANDCOVER_LABELS[data.worldcover] ?? data.worldcover}</dd>
-            {data.classification !== undefined && <><dt>Radar classification</dt><dd>{data.classification ? LANDCOVER_LABELS[data.classification] ?? data.classification : "no data"}</dd></>}
+            <dt>{t("point.hv12")}</dt><dd>{data.hv_change_db["12"] === null ? t("common.noData") : `${signed(data.hv_change_db["12"]!)} dB`}</dd>
+            <dt>{t("point.hv23")}</dt><dd>{data.hv_change_db["23"] === null ? t("common.noData") : `${signed(data.hv_change_db["23"]!)} dB`}</dd>
+            <dt>{t("point.detection")}</dt><dd>{t(`changeClass.${data.change_class}`, { defaultValue: data.change_class })}</dd>
+            <dt>{t("point.worldcover")}</dt><dd>{t(`landcover.${data.worldcover}`, { defaultValue: data.worldcover })}</dd>
+            {data.classification !== undefined && <><dt>{t("point.radarClass")}</dt><dd>{data.classification ? t(`landcover.${data.classification}`, { defaultValue: data.classification }) : t("common.noData")}</dd></>}
           </dl>
         </>
       )}
@@ -82,37 +77,38 @@ export function PointPanel({ data, loading, error, onClose }: { data: PointResul
 export function AreaPanel({ data, loading, error, name, onClose, onAlert }: {
   data: AreaResult | null; loading: boolean; error: string | null; name: string; onClose: () => void; onAlert: (id: string) => void;
 }) {
+  const { t } = useTranslation();
   return (
-    <Module title="Area analysis" id="area" className="module-detail"
-      aside={<button className="icon-link" onClick={onClose} aria-label="Close area analysis"><X size={13} strokeWidth={1.5} />Close</button>}>
+    <Module title={t("area.title")} id="area" className="module-detail"
+      aside={<button className="icon-link" onClick={onClose} aria-label={t("area.closeAria")}><X size={13} strokeWidth={1.5} />{t("common.close")}</button>}>
       <p className="coords">{name}</p>
-      {loading && <p className="empty" role="status">Computing over the polygon…</p>}
+      {loading && <p className="empty" role="status">{t("area.loading")}</p>}
       {error && <p className="flag" role="alert">{error}</p>}
       {data && !loading && (
         <>
-          {data.clipped_to_study_area && <p className="flag">Part of the polygon lies outside the study area; figures cover the overlap only.</p>}
+          {data.clipped_to_study_area && <p className="flag">{t("area.clipped")}</p>}
           <dl className="facts num">
-            <dt>Area analysed</dt><dd>{fmt(data.area_ha, 1)} ha</dd>
-            <dt>Valid radar data</dt><dd>{fmt(data.valid_ha, 1)} ha</dd>
-            <dt>Water</dt><dd>{fmt(data.water_ha, 1)} ha</dd>
-            <dt>Persistent change</dt><dd><strong>{fmt(data.persistent_change_ha, 2)} ha</strong>{data.persistent_change_share_of_land !== null && <small>{fmt(data.persistent_change_share_of_land * 100, 2)}% of land</small>}</dd>
-            <dt>Recent change only</dt><dd>{fmt(data.recent_change_ha, 2)} ha</dd>
-            <dt>Alerts touching it</dt><dd>{data.alerts.length}</dd>
+            <dt>{t("area.analysed")}</dt><dd>{fmt(data.area_ha, 1)} ha</dd>
+            <dt>{t("area.valid")}</dt><dd>{fmt(data.valid_ha, 1)} ha</dd>
+            <dt>{t("area.water")}</dt><dd>{fmt(data.water_ha, 1)} ha</dd>
+            <dt>{t("area.persistent")}</dt><dd><strong>{fmt(data.persistent_change_ha, 2)} ha</strong>{data.persistent_change_share_of_land !== null && <small>{t("area.ofLand", { pct: fmt(data.persistent_change_share_of_land * 100, 2) })}</small>}</dd>
+            <dt>{t("area.recent")}</dt><dd>{fmt(data.recent_change_ha, 2)} ha</dd>
+            <dt>{t("area.alerts")}</dt><dd>{data.alerts.length}</dd>
           </dl>
           {data.alerts.length > 0 && (
             <p className="alert-links">
               {data.alerts.slice(0, 12).map((a) => <button key={a.id} className="chip is-on num" onClick={() => onAlert(a.id)}>{a.id}</button>)}
-              {data.alerts.length > 12 && <span className="hint"> and {data.alerts.length - 12} more</span>}
+              {data.alerts.length > 12 && <span className="hint"> {t("area.more", { n: data.alerts.length - 12 })}</span>}
             </p>
           )}
-          <h3 className="sub">Mean backscatter</h3>
-          <SeriesChart series={data.series} label="Mean backscatter over the polygon" />
-          <p className="hint">{data.series_note}</p>
-          <h3 className="sub">Land cover, ESA WorldCover 2021</h3>
+          <h3 className="sub">{t("area.meanBackscatter")}</h3>
+          <SeriesChart series={data.series} label={t("area.chartLabel")} />
+          <p className="hint">{t("area.seriesNote")}</p>
+          <h3 className="sub">{t("area.worldcover")}</h3>
           <Bars data={data.worldcover_ha} unit="ha" />
           {data.classification_ha && (
             <>
-              <h3 className="sub">Radar classification</h3>
+              <h3 className="sub">{t("point.radarClass")}</h3>
               <Bars data={data.classification_ha} unit="ha" />
             </>
           )}

@@ -76,11 +76,25 @@ export type ZoneCollection = GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON
 export class ApiError extends Error {
   url: string;
   status: number | null;
-  constructor(url: string, status: number | null, message: string) {
-    super(message);
+  code: string;
+  detail?: string;
+  constructor(url: string, status: number | null, code: string, detail?: string) {
+    super(detail ?? code);
     this.url = url;
     this.status = status;
+    this.code = code;
+    this.detail = detail;
   }
+}
+
+type T = (key: string, opts?: Record<string, unknown>) => string;
+
+export function errorText(e: unknown, t: T): string {
+  if (e instanceof ApiError) {
+    const known = t(`errors.api.${e.code}`, { status: e.status, url: e.url, defaultValue: "" });
+    return known || e.detail || t("errors.api.status", { status: e.status, url: e.url });
+  }
+  return e instanceof Error ? e.message : String(e);
 }
 
 export async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -89,16 +103,16 @@ export async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> 
     res = await fetch(url, { signal });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError(url, null, "The API did not answer. Is the backend running on port 8000?");
+    throw new ApiError(url, null, "unreachable");
   }
   if (!res.ok) {
     const isJson = (res.headers.get("content-type") ?? "").includes("json");
-    if (res.status >= 500 && !isJson) throw new ApiError(url, res.status, "The API did not answer. Is the backend running on port 8000?");
-    let detail = "";
+    if (res.status >= 500 && !isJson) throw new ApiError(url, res.status, "unreachable");
+    let body: { error?: string; code?: string } = {};
     if (isJson) {
-      try { detail = ((await res.json()) as { error?: string }).error ?? ""; } catch { detail = ""; }
+      try { body = (await res.json()) as { error?: string; code?: string }; } catch { body = {}; }
     }
-    throw new ApiError(url, res.status, detail || `The API answered ${res.status} for ${url}.`);
+    throw new ApiError(url, res.status, body.code ?? "status", body.error);
   }
   return res.json() as Promise<T>;
 }

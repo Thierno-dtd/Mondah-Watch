@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Check, CircleHelp, X } from "lucide-react";
-import { ApiError, getJSON, type AlertFeature } from "../api";
+import { ApiError, errorText, getJSON, type AlertFeature } from "../api";
 import { fmt, shortDate } from "../levels";
 
 type Scene = { sensor: string; sensor_label: string; date: string; coverage: number; bright_share: number; days_from_radar: number; url: string };
@@ -8,14 +9,15 @@ type SceneSet = { center: string; window_days: number; candidates_checked: numbe
 type Optical = { bbox: [number, number, number, number]; before: SceneSet; after: SceneSet; source: string };
 
 const VERDICTS = [
-  { v: "confirmed", label: "Confirm change", icon: Check },
-  { v: "rejected", label: "Reject", icon: X },
-  { v: "uncertain", label: "Uncertain", icon: CircleHelp },
+  { v: "confirmed", icon: Check },
+  { v: "rejected", icon: X },
+  { v: "uncertain", icon: CircleHelp },
 ] as const;
 
 function Side({ title, set, pick, onPick, bbox, poly }: {
   title: string; set: SceneSet; pick: number; onPick: (i: number) => void; bbox: [number, number, number, number]; poly: AlertFeature["geometry"];
 }) {
+  const { t } = useTranslation();
   const s = set.scenes[pick];
   const [x0, y0, x1, y1] = bbox;
   const rings = poly.type === "Polygon" ? [poly.coordinates[0]] : poly.coordinates.map((p) => p[0]);
@@ -25,19 +27,19 @@ function Side({ title, set, pick, onPick, bbox, poly }: {
       <figcaption className="optic-head"><strong>{title}</strong>{s && <span className="num">{shortDate(s.date)}</span>}</figcaption>
       {s ? (
         <div className="optic-frame">
-          <img src={s.url} alt={`${s.sensor_label} true colour, ${s.date}`} loading="lazy" />
+          <img src={s.url} alt={t("review.imgAlt", { sensor: s.sensor_label, date: s.date })} loading="lazy" />
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={path} /></svg>
         </div>
       ) : (
-        <p className="optic-empty">No usable HLS scene within {set.window_days} days ({set.candidates_checked} checked).</p>
+        <p className="optic-empty">{t("review.noScene", { days: set.window_days, n: set.candidates_checked })}</p>
       )}
       {s && (
         <p className="optic-meta num">
-          {s.sensor_label} · {s.days_from_radar > 0 ? "+" : ""}{s.days_from_radar} d from {shortDate(set.center, false)} radar · bright {fmt(s.bright_share * 100, 0)}%
+          {s.sensor_label} · {t("review.sceneMeta", { d: `${s.days_from_radar > 0 ? "+" : ""}${s.days_from_radar}`, date: shortDate(set.center, false), bright: fmt(s.bright_share * 100, 0) })}
         </p>
       )}
       {set.scenes.length > 1 && (
-        <div className="seg seg-xs" role="radiogroup" aria-label={`${title} scene`}>
+        <div className="seg seg-xs" role="radiogroup" aria-label={t("review.sceneAria", { title })}>
           {set.scenes.map((x, i) => (
             <button key={x.date + x.sensor} role="radio" aria-checked={i === pick} className={i === pick ? "is-on" : ""} onClick={() => onPick(i)}>
               <span className="num">{shortDate(x.date, false)}</span>
@@ -52,6 +54,7 @@ function Side({ title, set, pick, onPick, bbox, poly }: {
 type Side = { url: string; label: string; date: string };
 
 function ImageSwipe({ left, right, bbox, poly }: { left: Side; right: Side; bbox: [number, number, number, number]; poly: AlertFeature["geometry"] }) {
+  const { t } = useTranslation();
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
   const [x0, y0, x1, y1] = bbox;
@@ -79,23 +82,24 @@ function ImageSwipe({ left, right, bbox, poly }: { left: Side; right: Side; bbox
   return (
     <div>
       <div className="optic-swipe" ref={box} onPointerDown={drag}>
-        <img src={left.url} alt={`Left: ${left.label}, ${left.date}`} draggable={false} />
-        <img src={right.url} alt={`Right: ${right.label}, ${right.date}`} draggable={false} style={{ clipPath: `inset(0 0 0 ${x}%)` }} />
+        <img src={left.url} alt={t("review.leftAlt", { label: left.label, date: left.date })} draggable={false} />
+        <img src={right.url} alt={t("review.rightAlt", { label: right.label, date: right.date })} draggable={false} style={{ clipPath: `inset(0 0 0 ${x}%)` }} />
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={path} /></svg>
         <span className="optic-tag num" style={{ left: 6 }}>{shortDate(left.date)}</span>
         <span className="optic-tag num" style={{ right: 6 }}>{shortDate(right.date)}</span>
         <div className="optic-seam" style={{ left: `${x}%` }}>
-          <button role="slider" aria-label="Before and after divider" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x)} onKeyDown={key} />
+          <button role="slider" aria-label={t("review.divider")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x)} onKeyDown={key} />
         </div>
       </div>
       <p className="optic-meta num">
-        Drag or use the arrow keys. <button className="linkish" onClick={() => setX(50)}>Recentre</button> Left: {left.label}. Right: {right.label}. Two independent images, not a composite.
+        {t("review.dragHelp")} <button className="linkish" onClick={() => setX(50)}>{t("review.recentre")}</button> {t("review.swipeNote", { left: left.label, right: right.label })}
       </p>
     </div>
   );
 }
 
 export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (a: AlertFeature) => void }) {
+  const { t } = useTranslation();
   const id = alert.properties.id;
   const [opt, setOpt] = useState<{ loading: boolean; error: string | null; data: Optical | null }>({ loading: true, error: null, data: null });
   const [pick, setPick] = useState<[number, number]>([0, 0]);
@@ -115,21 +119,22 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
     setSaveError(null);
     getJSON<Optical>(`/api/alerts/${id}/optical`, ac.signal)
       .then((d) => setOpt({ loading: false, error: null, data: d }))
-      .catch((e) => { if (e.name !== "AbortError") setOpt({ loading: false, error: e instanceof ApiError ? e.message : String(e), data: null }); });
+      .catch((e) => { if (e.name !== "AbortError") setOpt({ loading: false, error: errorText(e, t), data: null }); });
     return () => ac.abort();
-  }, [id]);
+  }, [id, t]);
 
   async function submit(verdict: string) {
     setSaving(verdict);
     setSaveError(null);
     try {
       const r = await fetch(`/api/alerts/${id}/validate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ verdict, note }) });
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.error ?? `The API answered ${r.status}.`);
+      const body = await r.json().catch(() => null);
+      if (!body) throw new ApiError(`/api/alerts/${id}/validate`, r.status, "unreachable");
+      if (!r.ok) throw new ApiError(`/api/alerts/${id}/validate`, r.status, body.code ?? "status", body.error);
       onUpdated(body as AlertFeature);
       setNote("");
     } catch (e) {
-      setSaveError((e as Error).message);
+      setSaveError(errorText(e, t));
     } finally {
       setSaving(null);
     }
@@ -137,27 +142,27 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
 
   return (
     <div className="review">
-      <h3 className="sub">Investigation: radar and optical, before and after</h3>
-      {opt.loading && <p className="empty" role="status">Searching cloud-free HLS scenes around both radar periods (about 10 s the first time)…</p>}
+      <h3 className="sub">{t("review.title")}</h3>
+      {opt.loading && <p className="empty" role="status">{t("review.searching")}</p>}
       {opt.error && <p className="flag" role="alert">{opt.error}</p>}
       {opt.data && (
-        <div className="seg seg-xs" role="radiogroup" aria-label="Investigation view">
-          <button role="radio" aria-checked={view === "pair"} className={view === "pair" ? "is-on" : ""} onClick={() => setView("pair")}>Optical side by side</button>
-          <button role="radio" aria-checked={view === "swipe"} className={view === "swipe" ? "is-on" : ""} onClick={() => setView("swipe")}>Swipe</button>
+        <div className="seg seg-xs" role="radiogroup" aria-label={t("review.viewAria")}>
+          <button role="radio" aria-checked={view === "pair"} className={view === "pair" ? "is-on" : ""} onClick={() => setView("pair")}>{t("review.pair")}</button>
+          <button role="radio" aria-checked={view === "swipe"} className={view === "swipe" ? "is-on" : ""} onClick={() => setView("swipe")}>{t("review.swipe")}</button>
         </div>
       )}
       {opt.data && view === "swipe" && (
         <>
-          <div className="seg seg-xs" role="radiogroup" aria-label="Swipe source">
-            <button role="radio" aria-checked={source === "radar"} className={source === "radar" ? "is-on" : ""} onClick={() => setSource("radar")}>Radar HV (NISAR)</button>
+          <div className="seg seg-xs" role="radiogroup" aria-label={t("review.sourceAria")}>
+            <button role="radio" aria-checked={source === "radar"} className={source === "radar" ? "is-on" : ""} onClick={() => setSource("radar")}>{t("review.radar")}</button>
             <button role="radio" aria-checked={source === "optical"} className={source === "optical" ? "is-on" : ""}
-              disabled={!opt.data.before.scenes[pick[0]] || !opt.data.after.scenes[pick[1]]} onClick={() => setSource("optical")}>Optical (HLS)</button>
+              disabled={!opt.data.before.scenes[pick[0]] || !opt.data.after.scenes[pick[1]]} onClick={() => setSource("optical")}>{t("review.optical")}</button>
           </div>
           {source === "radar" ? (
             <>
               <div className="compare-grid">
-                {(["Left", "Right"] as const).map((lab, i) => (
-                  <label key={lab}><span>{lab}</span>
+                {(["left", "right"] as const).map((lab, i) => (
+                  <label key={lab}><span>{t(`review.${lab}`)}</span>
                     <select value={radarDates[i]} onChange={(e) => setRadarDates(i === 0 ? [e.target.value, radarDates[1]] : [radarDates[0], e.target.value])}>
                       {dates.map((d) => <option key={d} value={d}>{shortDate(d)}</option>)}
                     </select>
@@ -165,8 +170,8 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
                 ))}
               </div>
               <ImageSwipe bbox={opt.data.bbox} poly={alert.geometry}
-                left={{ url: `/api/chip.png?layer=hv&date=${radarDates[0]}&bbox=${opt.data.bbox.join(",")}`, label: "NISAR HV, harmonised", date: radarDates[0] }}
-                right={{ url: `/api/chip.png?layer=hv&date=${radarDates[1]}&bbox=${opt.data.bbox.join(",")}`, label: "NISAR HV, harmonised", date: radarDates[1] }} />
+                left={{ url: `/api/chip.png?layer=hv&date=${radarDates[0]}&bbox=${opt.data.bbox.join(",")}`, label: t("review.radarLabel"), date: radarDates[0] }}
+                right={{ url: `/api/chip.png?layer=hv&date=${radarDates[1]}&bbox=${opt.data.bbox.join(",")}`, label: t("review.radarLabel"), date: radarDates[1] }} />
             </>
           ) : opt.data.before.scenes[pick[0]] && opt.data.after.scenes[pick[1]] ? (
             <ImageSwipe bbox={opt.data.bbox} poly={alert.geometry}
@@ -177,27 +182,27 @@ export function Review({ alert, onUpdated }: { alert: AlertFeature; onUpdated: (
       )}
       {opt.data && (
         <div className="optic-pair" hidden={view === "swipe"}>
-          <Side title="Before" set={opt.data.before} pick={pick[0]} onPick={(i) => setPick([i, pick[1]])} bbox={opt.data.bbox} poly={alert.geometry} />
-          <Side title="After" set={opt.data.after} pick={pick[1]} onPick={(i) => setPick([pick[0], i])} bbox={opt.data.bbox} poly={alert.geometry} />
+          <Side title={t("review.before")} set={opt.data.before} pick={pick[0]} onPick={(i) => setPick([i, pick[1]])} bbox={opt.data.bbox} poly={alert.geometry} />
+          <Side title={t("review.after")} set={opt.data.after} pick={pick[1]} onPick={(i) => setPick([pick[0], i])} bbox={opt.data.bbox} poly={alert.geometry} />
         </div>
       )}
-      {opt.data && <p className="hint">Red outline: the radar alert. Scenes are ranked by bright (cloud-like) share, then by distance to the radar dates. Bright bare ground also counts as bright.</p>}
+      {opt.data && <p className="hint">{t("review.outlineNote")}</p>}
 
-      <h3 className="sub">Verdict</h3>
+      <h3 className="sub">{t("review.verdict")}</h3>
       <label className="note">
-        <span className="sr-only">Note</span>
-        <textarea rows={2} maxLength={2000} placeholder="Optional note: what you saw, which scene" value={note} onChange={(e) => setNote(e.target.value)} />
+        <span className="sr-only">{t("review.note")}</span>
+        <textarea rows={2} maxLength={2000} placeholder={t("review.notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       <div className="verdicts">
-        {VERDICTS.map(({ v, label, icon: Icon }) => (
+        {VERDICTS.map(({ v, icon: Icon }) => (
           <button key={v} className={`verdict ${alert.properties.status === v ? "is-on" : ""}`} onClick={() => submit(v)} disabled={saving !== null} aria-pressed={alert.properties.status === v}>
-            <Icon size={14} strokeWidth={1.5} />{saving === v ? "Saving…" : label}
+            <Icon size={14} strokeWidth={1.5} />{saving === v ? t("review.saving") : t(`review.verdicts.${v}`)}
           </button>
         ))}
       </div>
       {saveError && <p className="flag" role="alert">{saveError}</p>}
       {alert.properties.status !== "candidate" && (
-        <p className="hint">Recorded as <strong>{alert.properties.status}</strong>. A new verdict replaces it; earlier verdicts stay in the log.</p>
+        <p className="hint">{t("review.recordedAs")} <strong>{t(`alertStatus.${alert.properties.status}`)}</strong>. {t("review.replaceNote")}</p>
       )}
     </div>
   );

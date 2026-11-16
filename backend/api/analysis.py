@@ -24,7 +24,9 @@ CHANGE_CLASSES = {0: "no_change", 1: "persistent", 2: "recent", 3: "water", 255:
 
 
 class AnalysisError(ValueError):
-    pass
+    def __init__(self, message: str, code: str = "analysis"):
+        super().__init__(message)
+        self.code = code
 
 
 @lru_cache(maxsize=1)
@@ -59,7 +61,7 @@ def _nan(v) -> float | None:
 
 def point(lon: float, lat: float) -> dict:
     if not (BBOX[0] <= lon <= BBOX[2] and BBOX[1] <= lat <= BBOX[3]):
-        raise AnalysisError("The point is outside the study area (lon 9.2-9.8, lat 0.1-0.8).")
+        raise AnalysisError("The point is outside the study area (lon 9.2-9.8, lat 0.1-0.8).", "pointOutside")
     transform, epsg, _ = grid()
     x, y = Transformer.from_crs(4326, epsg, always_xy=True).transform(lon, lat)
     paths = _paths()
@@ -102,11 +104,11 @@ def _parse_geometry(payload) -> object:
         geoms = [shape(payload)]
     polys = [g for g in geoms if g.geom_type in ("Polygon", "MultiPolygon")]
     if not polys:
-        raise AnalysisError("No polygon found. Draw a polygon or drop a GeoJSON/KML file containing polygons.")
+        raise AnalysisError("No polygon found. Draw a polygon or drop a GeoJSON/KML file containing polygons.", "noPolygon")
     g = unary_union(polys).buffer(0)
     clipped = g.intersection(box(*BBOX))
     if clipped.is_empty:
-        raise AnalysisError("The polygon does not overlap the study area.")
+        raise AnalysisError("The polygon does not overlap the study area.", "polygonOutside")
     return g, clipped
 
 
@@ -114,7 +116,7 @@ def polygon(payload) -> dict:
     full, g = _parse_geometry(payload)
     area_km2 = abs(GEOD.geometry_area_perimeter(g)[0]) / 1e6
     if area_km2 > MAX_AREA_KM2:
-        raise AnalysisError(f"The polygon covers {area_km2:.0f} km² of the study area; the limit is {MAX_AREA_KM2:.0f} km².")
+        raise AnalysisError(f"The polygon covers {area_km2:.0f} km² of the study area; the limit is {MAX_AREA_KM2:.0f} km².", "polygonTooLarge")
     transform, epsg, shape_ = grid()
     gu = reproject_geom(g, Transformer.from_crs(4326, epsg, always_xy=True))
     paths = _paths()
@@ -131,7 +133,7 @@ def polygon(payload) -> dict:
     px_ha = abs(transform.a * transform.e) / 1e4
     n_inside = int(inside.sum())
     if n_inside == 0:
-        raise AnalysisError("The polygon is smaller than one 20 m pixel.")
+        raise AnalysisError("The polygon is smaller than one 20 m pixel.", "polygonTooSmall")
     valid = inside & (classes != 255)
     counts = {name: int((valid & (classes == code)).sum()) for code, name in CHANGE_CLASSES.items() if code != 255}
 

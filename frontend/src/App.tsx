@@ -14,6 +14,9 @@ import { CurrentPanel, HistoricalPanel, MapLegend, ModeBar, SCENARIO_DEFAULT, Sc
 import { Columns2, Expand, Rows2, Shrink, RotateCcw } from "lucide-react";
 import { PenLine, Upload } from "lucide-react";
 import { fmt, shortDate } from "./levels";
+import { useTranslation } from "react-i18next";
+import { LanguageSwitch } from "./components/LanguageSwitch";
+import { errorText } from "./api";
 import "./app.css";
 
 type Inspector = "alert" | "point" | "area";
@@ -51,6 +54,7 @@ function featureBbox(f: AlertFeature): [number, number, number, number] {
 }
 
 export default function App() {
+  const { t } = useTranslation();
   const coarse = useMemo(() => window.matchMedia("(pointer: coarse)").matches, []);
   const [meta, setMeta] = useState<Load<Meta>>({ state: "loading" });
   const [alerts, setAlerts] = useState<AlertFeature[]>([]);
@@ -102,7 +106,7 @@ export default function App() {
 
   useEffect(() => {
     if (mode !== "future" || scnMeta) return;
-    getJSON<ScenarioMeta>("/api/scenario/meta").then(setScnMeta).catch((e) => setScnMeta({ available: false, reason: String(e.message ?? e) }));
+    getJSON<ScenarioMeta>("/api/scenario/meta").then(setScnMeta).catch((e) => setScnMeta({ available: false, reason: errorText(e, t) }));
   }, [mode, scnMeta]);
 
   useEffect(() => {
@@ -125,7 +129,7 @@ export default function App() {
     setPointReq({ loading: true, error: null, data: null });
     getJSON<PointResult>(`/api/point?lon=${lon.toFixed(6)}&lat=${lat.toFixed(6)}`)
       .then((d) => setPointReq({ loading: false, error: null, data: d }))
-      .catch((e) => setPointReq({ loading: false, error: e instanceof ApiError ? e.message : String(e), data: null }));
+      .catch((e) => setPointReq({ loading: false, error: errorText(e, t), data: null }));
   }, []);
 
   const analyse = useCallback((gj: GeoJSON.GeoJSON, name: string) => {
@@ -135,12 +139,13 @@ export default function App() {
     setAreaReq({ loading: true, error: null, data: null });
     fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(gj) })
       .then(async (r) => {
-        const body = await r.json().catch(() => ({ error: "The API did not answer. Is the backend running on port 8000?" }));
-        if (!r.ok) throw new Error(body.error ?? `The API answered ${r.status}.`);
+        const body = await r.json().catch(() => null);
+        if (!body) throw new ApiError("/api/analyze", null, "unreachable");
+        if (!r.ok) throw new ApiError("/api/analyze", r.status, body.code ?? "status", body.error);
         setAreaReq({ loading: false, error: null, data: body as AreaResult });
       })
-      .catch((e) => setAreaReq({ loading: false, error: e instanceof Error ? e.message : String(e), data: null }));
-  }, []);
+      .catch((e) => setAreaReq({ loading: false, error: errorText(e, t), data: null }));
+  }, [t]);
 
   const readFile = useCallback(async (file: File) => {
     const name = file.name.toLowerCase();
@@ -152,16 +157,16 @@ export default function App() {
       } else if (name.endsWith(".geojson") || name.endsWith(".json")) {
         gj = JSON.parse(text);
       } else {
-        throw new Error("Use a .geojson, .json or .kml file (KMZ archives are not read).");
+        throw new Error(t("errors.fileType"));
       }
       analyse(gj, file.name);
     } catch (e) {
       setInspector("area");
       setAreaName(file.name);
       setAreaGeom(null);
-      setAreaReq({ loading: false, error: e instanceof SyntaxError ? "The file is not valid JSON." : (e as Error).message, data: null });
+      setAreaReq({ loading: false, error: e instanceof SyntaxError ? t("errors.badJson") : (e as Error).message, data: null });
     }
-  }, [analyse]);
+  }, [analyse, t]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -174,13 +179,13 @@ export default function App() {
         setBefore(ds[0] ?? "");
         setAfter(ds[ds.length - 1] ?? "");
       })
-      .catch((e) => { if (e.name !== "AbortError") setMeta({ state: "error", message: e instanceof ApiError ? e.message : String(e) }); });
+      .catch((e) => { if (e.name !== "AbortError") setMeta({ state: "error", message: errorText(e, t) }); });
     setAlertsLoading(true);
     setAlertsError(null);
     setZonesError(false);
     getJSON<{ features: AlertFeature[] }>("/api/alerts", ac.signal)
       .then((fc) => setAlerts(fc.features))
-      .catch((e) => { if (e.name !== "AbortError") { setAlerts([]); setAlertsError(e instanceof ApiError ? e.message : String(e)); } })
+      .catch((e) => { if (e.name !== "AbortError") { setAlerts([]); setAlertsError(errorText(e, t)); } })
       .finally(() => setAlertsLoading(false));
     getJSON<ZoneCollection>("/api/zones", ac.signal).then(setZones).catch((e) => { if (e.name !== "AbortError") { setZones(null); setZonesError(true); } });
     return () => ac.abort();
@@ -217,8 +222,8 @@ export default function App() {
   const scenarioOverlay = mode === "future" && scnMeta?.available && scnMeta.corners
     ? { url: `${window.location.origin}/api/scenario/image.png?${scenarioQuery(scn)}&hatch=${scn.hatch ? 1 : 0}&view=${scn.view}`, corners: scnMeta.corners, hatch: false } : null;
   const modeLabel = mode === "future"
-    ? `+${{ "7d": "7 days", "15d": "15 days", "1m": "1 month", "3m": "3 months", "6m": "6 months", "12m": "12 months" }[scn.horizon]} after ${shortDate(latest)} · exploratory, not a prediction`
-    : mode === "historical" ? `${shortDate(before)} | ${shortDate(after)}` : `${shortDate(latest)}, latest acquisition`;
+    ? t("mode.futureLabel", { horizon: t(`horizon.${scn.horizon}`), date: shortDate(latest) })
+    : mode === "historical" ? `${shortDate(before)} | ${shortDate(after)}` : t("mode.currentLabel", { date: shortDate(latest) });
 
   function toggleFullscreen() {
     const el = document.querySelector(".map-area") as HTMLElement | null;
@@ -263,8 +268,9 @@ export default function App() {
       <main className="fatal" role="alert">
         <h1 className="brand cond">Mondah Watch</h1>
         <p>{meta.message}</p>
-        <p className="hint">Start it with <code>python backend/manage.py runserver</code>, then retry.</p>
-        <button className="btn-primary" onClick={() => setReload((r) => r + 1)}>Retry</button>
+        <p className="hint">{t("app.startBackend")} <code>python backend/manage.py runserver</code></p>
+        <button className="btn-primary" onClick={() => setReload((r) => r + 1)}>{t("common.retry")}</button>
+        <LanguageSwitch />
       </main>
     );
   }
@@ -273,13 +279,14 @@ export default function App() {
     <div className={`app ${view !== "map" ? "is-dash" : ""}`}>
       <header className="top">
         <h1 className="brand cond">Mondah Watch</h1>
-        <nav aria-label="Sections" className="top-nav">
-          <a href="#/map" aria-current={view === "map" ? "page" : undefined}>Map</a>
-          <a href="#/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>Dashboard</a>
-          <a href="#/pipeline" aria-current={view === "pipeline" ? "page" : undefined}>Pipeline</a>
-          {PAGES.map((p) => <a key={p.key} href={`#/${p.key}`} aria-current={view === p.key ? "page" : undefined}>{p.label}</a>)}
+        <nav aria-label={t("nav.sections")} className="top-nav">
+          <a href="#/map" aria-current={view === "map" ? "page" : undefined}>{t("nav.map")}</a>
+          <a href="#/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>{t("nav.dashboard")}</a>
+          <a href="#/pipeline" aria-current={view === "pipeline" ? "page" : undefined}>{t("nav.pipeline")}</a>
+          {PAGES.map((p) => <a key={p.key} href={`#/${p.key}`} aria-current={view === p.key ? "page" : undefined}>{t(`nav.${p.key}`)}</a>)}
         </nav>
-        <p className="top-tag num">NISAR L-band · track 94 · frame 88 · descending</p>
+        <LanguageSwitch />
+        <p className="top-tag num">{t("app.tag")}</p>
       </header>
 
       {m && view !== "map" && view !== "dashboard" && view !== "pipeline" && <Page page={view} meta={m} />}
@@ -287,7 +294,7 @@ export default function App() {
       {view === "dashboard" && (
         <Dashboard onZone={(slug) => { setFilters((f) => ({ ...f, zone: slug })); window.location.hash = "#/map"; }} />
       )}
-      <aside className="rail rail-left" aria-label="Layers and dates" hidden={view !== "map"}>
+      <aside className="rail rail-left" aria-label={t("app.leftRail")} hidden={view !== "map"}>
         {m ? (
           <>
             <ContextPanel ctx={ctx} onCtx={setCtx} specs={{ ...m.context_layers, alerts: m.layers.alerts }} radarLocked={mode === "historical"} />
@@ -295,17 +302,17 @@ export default function App() {
             {mode === "historical" && <HistoricalPanel meta={m} known={m.known_passes ?? []} before={before} after={after} onBefore={setBefore} onAfter={setAfter} />}
             {mode === "current" && <CurrentPanel meta={m} />}
             {mode === "future" && <ScenarioPanel meta={scnMeta} state={scn} onState={setScn} lastDate={latest} />}
-            <section className="module module-quiet" aria-label="Processing summary">
+            <section className="module module-quiet" aria-label={t("summary.label")}>
               <dl className="mini num">
-                <dt>Harmonised on</dt><dd>{fmt(m.summary.harmonisation.stable_area_km2, 0)} km² stable forest</dd>
-                <dt>HV threshold</dt><dd>{fmt(m.summary.thresholds.hv_13.value, 2)} dB (k = {m.summary.params.mad_k})</dd>
-                <dt>Persistent change</dt><dd>{fmt(m.summary.persistent_area_ha, 1)} ha</dd>
-                <dt>Recent change only</dt><dd>{fmt(m.summary.recent_area_ha, 1)} ha</dd>
+                <dt>{t("summary.harmonised")}</dt><dd>{t("summary.stableForest", { km2: fmt(m.summary.harmonisation.stable_area_km2, 0) })}</dd>
+                <dt>{t("summary.threshold")}</dt><dd>{fmt(m.summary.thresholds.hv_13.value, 2)} dB (k = {m.summary.params.mad_k})</dd>
+                <dt>{t("summary.persistent")}</dt><dd>{fmt(m.summary.persistent_area_ha, 1)} ha</dd>
+                <dt>{t("summary.recent")}</dt><dd>{fmt(m.summary.recent_area_ha, 1)} ha</dd>
               </dl>
             </section>
           </>
         ) : (
-          <p className="loading-block" role="status">Loading layers…</p>
+          <p className="loading-block" role="status">{t("app.loadingLayers")}</p>
         )}
       </aside>
 
@@ -314,28 +321,28 @@ export default function App() {
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragOver(false); }}
         onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) readFile(f); }}>
         {m && <ModeBar mode={mode} onMode={setMode} label={modeLabel} />}
-        <div className="map-tools" role="toolbar" aria-label="Area analysis">
+        <div className="map-tools" role="toolbar" aria-label={t("tools.label")}>
           <button className={`tool ${drawing ? "is-on" : ""}`} aria-pressed={drawing} onClick={() => setDrawing((d) => !d)}>
-            <PenLine size={14} strokeWidth={1.5} />{drawing ? "Drawing…" : "Draw area"}
+            <PenLine size={14} strokeWidth={1.5} />{drawing ? t("tools.drawing") : t("tools.draw")}
           </button>
           <label className="tool">
-            <Upload size={14} strokeWidth={1.5} />Load GeoJSON or KML
+            <Upload size={14} strokeWidth={1.5} />{t("tools.load")}
             <input type="file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" className="sr-only"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
           </label>
           {(mode === "historical" || mode === "future") && (
             <>
-              <button className="tool" onClick={() => setSwipeDir((d) => (d === "vertical" ? "horizontal" : "vertical"))} aria-label={`Divider orientation: ${swipeDir}. Switch`}>
-                {swipeDir === "vertical" ? <Columns2 size={14} strokeWidth={1.5} /> : <Rows2 size={14} strokeWidth={1.5} />}{swipeDir === "vertical" ? "Side by side" : "Top / bottom"}
+              <button className="tool" onClick={() => setSwipeDir((d) => (d === "vertical" ? "horizontal" : "vertical"))} aria-label={t("tools.orientationAria", { dir: t(`tools.${swipeDir}`) })}>
+                {swipeDir === "vertical" ? <Columns2 size={14} strokeWidth={1.5} /> : <Rows2 size={14} strokeWidth={1.5} />}{swipeDir === "vertical" ? t("tools.sideBySide") : t("tools.topBottom")}
               </button>
-              <button className="tool" onClick={() => setSwipeReset((r) => r + 1)}><RotateCcw size={14} strokeWidth={1.5} />Centre divider</button>
+              <button className="tool" onClick={() => setSwipeReset((r) => r + 1)}><RotateCcw size={14} strokeWidth={1.5} />{t("tools.centre")}</button>
             </>
           )}
           <button className="tool" onClick={toggleFullscreen} aria-pressed={fullscreen}>
-            {fullscreen ? <Shrink size={14} strokeWidth={1.5} /> : <Expand size={14} strokeWidth={1.5} />}{fullscreen ? "Exit full screen" : "Full screen"}
+            {fullscreen ? <Shrink size={14} strokeWidth={1.5} /> : <Expand size={14} strokeWidth={1.5} />}{fullscreen ? t("tools.exitFullscreen") : t("tools.fullscreen")}
           </button>
         </div>
-        {dragOver && <div className="drop-zone" aria-hidden="true">Drop a GeoJSON or KML file to analyse its polygons</div>}
+        {dragOver && <div className="drop-zone" aria-hidden="true">{t("tools.drop")}</div>}
         {m && (
           <MapView
             bbox={m.bbox}
@@ -351,11 +358,11 @@ export default function App() {
             onZoom={setZoom}
             onTileError={setTileError}
             seamLabels={mode === "historical" && secondary ? [shortDate(before), shortDate(after)]
-              : mode === "future" ? [`Observed ${shortDate(latest)}`, `Hypothetical simulation +${scn.horizon}`] : null}
+              : mode === "future" ? [t("mode.seamObserved", { date: shortDate(latest) }), t("mode.seamSimulation", { horizon: t(`horizon.${scn.horizon}`) })] : null}
             seamHypo={mode === "future"}
             drawing={drawing}
             onMapClick={(lon, lat) => inspectPoint(lon, lat)}
-            onDrawn={(poly) => { setDrawing(false); analyse(poly, "Drawn polygon"); }}
+            onDrawn={(poly) => { setDrawing(false); analyse(poly, t("tools.drawnPolygon")); }}
             onDrawCancel={() => setDrawing(false)}
             analysis={inspector === "area" ? areaGeom : null}
             inspectPoint={inspector === "point" ? pointAt : null}
@@ -367,9 +374,9 @@ export default function App() {
             context={mode === "historical" ? { ...ctx, radar: true } : ctx}
           />
         )}
-        {tileError && <p className="map-error" role="alert">{tileError}</p>}
+        {tileError && <p className="map-error" role="alert">{t("map.tileError")}</p>}
         {m && spec && (
-          <MapLegend mode={mode} layerLabel={spec.label} layerStops={spec.stops} layerRange={spec.range} layerUnit={spec.unit}
+          <MapLegend mode={mode} layerLabel={t(`layers.${layer}.label`, { defaultValue: spec.label })} layerStops={spec.stops} layerRange={spec.range} layerUnit={spec.unit}
             before={before} after={after} latest={latest} scn={scn} ctx={ctx} ctxSpecs={m.context_layers ?? {}} changeSpec={m.layers.alerts} />
         )}
         {m && (
@@ -387,7 +394,7 @@ export default function App() {
         )}
       </main>
 
-      <aside className="rail rail-right" aria-label="Alerts" hidden={view !== "map"}>
+      <aside className="rail rail-right" aria-label={t("app.rightRail")} hidden={view !== "map"}>
         <AlertPanel alerts={alerts} zones={zones} sort={sort} onSort={setSort} filters={filters} onFilters={setFilters} selectedId={selectedId} onSelect={select} loading={alertsLoading} error={alertsError} zonesError={zonesError} onRetry={() => setReload((r) => r + 1)} />
         {inspector === "point" ? (
           <PointPanel data={pointReq.data} loading={pointReq.loading} error={pointReq.error} onClose={() => setInspector("alert")} />
@@ -400,10 +407,10 @@ export default function App() {
       </aside>
 
       <footer className="status num" aria-live="off">
-        <span hidden={view !== "map"}>{cursor ? `${fmt(cursor.lat, 5)}° N  ${fmt(cursor.lon, 5)}° E` : coarse ? "Tap the map for coordinates" : "Move over the map for coordinates"}</span>
-        {view === "map" && <span>zoom {fmt(zoom, 1)}</span>}
-        <span hidden={view !== "map"}>{spec ? `${spec.label}${spec.kind === "date" ? ` · ${mode === "historical" ? `${before} | ${after}` : latest}` : ""}` : ""}</span>
-        <span className="status-right">Candidate changes from radar only. Not validated in the field.</span>
+        <span hidden={view !== "map"}>{cursor ? `${fmt(cursor.lat, 5)}° N  ${fmt(cursor.lon, 5)}° E` : coarse ? t("status.tap") : t("status.move")}</span>
+        {view === "map" && <span>{t("status.zoom")} {fmt(zoom, 1)}</span>}
+        <span hidden={view !== "map"}>{spec ? `${t(`layers.${layer}.label`, { defaultValue: spec.label })}${spec.kind === "date" ? ` · ${mode === "historical" ? `${shortDate(before)} | ${shortDate(after)}` : shortDate(latest)}` : ""}` : ""}</span>
+        <span className="status-right">{t("status.disclaimer")}</span>
       </footer>
     </div>
   );
