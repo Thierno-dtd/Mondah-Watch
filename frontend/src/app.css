@@ -528,3 +528,16 @@ select:disabled { border-color: var(--g-200); color: var(--g-500); }
 .view3d .slider { margin-top: 2px; }
 .view3d .tool { justify-self: start; margin-top: 2px; }
 .ml-bld { background: linear-gradient(180deg, #d9d4cc 50%, #a99f94 50%); }
+
+/* Forest 3D */
+.app.is-dash .forest3d { grid-area: dash; }
+.forest3d { position: relative; min-height: 0; overflow: hidden; background: #dfe7ea; }
+.f3d-canvas { position: absolute; inset: 0; }
+.f3d-panel { position: absolute; z-index: 4; left: 0; top: 0; bottom: 0; width: 320px; overflow-y: auto; background: var(--paper); border-right: var(--line-ink); }
+.f3d-row { display: grid; gap: 2px; font-size: var(--fs-xs); color: var(--g-700); }
+.f3d-row select { width: 100%; }
+.f3d-cams { margin: 8px 0 2px; gap: 0; }
+.f3d-legend { position: static; width: auto; border: 0; border-top: var(--line-ink); }
+.f3d-note { color: var(--ink); font-weight: 400; }
+.f3d-panel .facts { grid-template-columns: 1fr auto; }
+.f3d-panel .facts dd { white-space: nowrap; }

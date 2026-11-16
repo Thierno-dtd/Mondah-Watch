@@ -7,7 +7,7 @@ export const fr: Messages = {
     tag: "NISAR bande L · trace 94 · cadre 88 · descendante", startBackend: "Démarrez le serveur, puis réessayez :",
     leftRail: "Carte, couches et dates", rightRail: "Alertes", loadingLayers: "Chargement des couches…",
   },
-  nav: { sections: "Sections", map: "Carte", dashboard: "Tableau de bord", pipeline: "Chaîne", method: "Méthode", limits: "Limites", data: "Données et crédits", ai: "Usage de l'IA" },
+  nav: { sections: "Sections", map: "Carte", forest3d: "Forest 3D", dashboard: "Tableau de bord", pipeline: "Chaîne", method: "Méthode", limits: "Limites", data: "Données et crédits", ai: "Usage de l'IA" },
   errors: {
     fileType: "Utilisez un fichier .geojson, .json ou .kml (les archives KMZ ne sont pas lues).", badJson: "Le fichier n'est pas un JSON valide.",
     api: {
@@ -201,6 +201,21 @@ export const fr: Messages = {
     notes: "Le relief est l'altitude du terrain, pas la hauteur des arbres. Les volumes des alertes sont proportionnels à la baisse de HV (25 m par dB) : un repère visuel, ni une hauteur physique ni un volume de bois.",
     overview: "Vue d'ensemble de la zone d'étude", howto: "Rotation : clic droit glissé, Ctrl + glisser, torsion à deux doigts ou la boussole. Inclinaison : clic droit glissé vers le haut ou le bas.",
     terrainError: "Le relief n'a pas pu être chargé ; retour à la carte 2D.",
+  },
+  f3d: {
+    loadingModule: "Chargement du module Forest 3D…", aria: "Scène Forest 3D", title: "Forest 3D", zone: "Zone", aerial: "Vue aérienne", close: "Vue rapprochée",
+    date: "Date radar", stage0: "Première acquisition : aucun changement encore détecté.", stage1: "Les changements persistants (apparus entre juillet et septembre) sont affichés.",
+    stage2: "Les changements persistants et récents (septembre à octobre seulement) sont affichés.",
+    vscale: "Exagération de la hauteur de canopée", terrain: "Exagération du relief",
+    show: { forest: "Forêt", mangrove: "Mangrove", change: "Changements candidats", radar: "Drapé radar HV" },
+    loading: "Construction de la scène…", forest: "Forêt", mangrove: "Mangrove", forestH: "Canopée de la forêt, moyenne / p90", mangroveH: "Canopée de la mangrove, moyenne / p90",
+    changeCells: "Cellules avec changement (persistant / récent)", alerts: "Alertes touchant la zone", elevation: "Altitude du sol", cell: "Taille des cellules",
+    picked: "Cellule sélectionnée", class: "Classe radar", canopy: "Hauteur de canopée", ground: "Altitude du sol", changeLbl: "Changement",
+    legendTitle: "Légende Forest 3D", legendForest: "forêt, hauteur de canopée 0 à 35 m", legendMangrove: "mangrove, hauteur de canopée 0 à 35 m",
+    legendChange: "Changement candidat : persistant, récent (montré en trouée au niveau du sol)",
+    caveat: "Hauteur des colonnes = hauteur de canopée × {{v}} ; relief × {{tx}}. La canopée provient d'images de 2018–2020 : une trouée rouge peut se trouver là où des arbres avaient alors été mesurés. Une cellule rouge est un changement candidat radar, pas une perte mesurée de hauteur ou de volume de bois.",
+    sources: "Canopée : Meta/WRI High Resolution Canopy Height Maps (CC BY 4.0), échantillon systématique du produit à 1 m. Relief : AWS Terrain Tiles. Classes et changements : Mondah Watch (NISAR).",
+    noWebgl: "Ce navigateur n'a pas WebGL2, nécessaire à Forest 3D.", back2d: "Retour à la carte 2D",
   },
   strip: {
     aria: "Temps : observations réelles, dernière observation et futur hypothétique", real: "Observations réelles", future: "Horizons hypothétiques (échelle en racine carrée)",

@@ -61,6 +61,7 @@ export function Limits({ meta }: { meta: Meta }) {
         <li><strong>Candidates, not confirmed deforestation.</strong> Every alert is a candidate until a person confirms it. The estimated precision on the dashboard covers only the alerts that were reviewed, which are not a random sample unless chosen at random.</li>
         <li><strong>Zones.</strong> Boundaries come from OpenStreetMap and are not official. The urban fringe is a 3 km band derived from the Libreville boundary, not an administrative unit.</li>
         <li><strong>Base maps.</strong> The Sentinel-2 cloudless 2023 mosaic, the relief and the WorldCover layers are visual context; they are not NISAR observations and do not date from the same days.</li>
+        <li><strong>3D views.</strong> Relief is exaggerated on request and is terrain, not tree height. Canopy height in Forest 3D comes from imagery of about 2018 to 2020, before the radar dates; it is averaged from a systematic sample of the 1 m product. Only OpenStreetMap buildings tagged with a height or a number of levels (437 of about 107 000 footprints in central Libreville) are extruded; levels are converted at 3 m each. Alert volumes are a visual cue proportional to the HV drop, not a physical height or a wood volume.</li>
         <li><strong>Future scenario.</strong> The pressure index is exploratory: its weights and distances are chosen, not fitted, and it describes exposure, not loss. Three dates cannot support a forecast; horizons longer than the 120 observed days are flagged. Scenarios are never stored and never feed alerts or statistics.</li>
       </ul>
     </>
@@ -86,6 +87,8 @@ export function Data({ meta }: { meta: Meta }) {
         <li><strong>NASA GIBS</strong>, Harmonized Landsat and Sentinel-2 (HLS) L30 and S30 Nadir BRDF-Adjusted Reflectance: optical scenes for validation.</li>
         <li><strong>Sentinel-2 cloudless 2023</strong> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2023), CC BY-NC-SA 4.0: satellite base map, visual context only.</li>
         <li><strong>AWS Terrain Tiles</strong> (Mapzen; SRTM, GMTED2010, ETOPO1): shaded relief.</li>
+        <li><strong>Meta / World Resources Institute High Resolution Canopy Height Maps</strong> v1 (Tolan et al. 2024), 1 m, CC BY 4.0: canopy height in Forest 3D (imagery of about 2018 to 2020, calibrated with GEDI lidar).</li>
+        <li><strong>OpenStreetMap buildings</strong> with a height or building:levels tag: extruded buildings in the 3D view.</li>
         <li><strong>Copernicus DEM</strong> (via the NISAR DEM v1.2) is used by the NISAR producer for terrain correction; it is not processed here.</li>
       </ul>
       <h2>Heritage</h2>

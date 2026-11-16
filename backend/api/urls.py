@@ -18,6 +18,7 @@ urlpatterns = [
     path("scenario/image.png", views.scenario_image),
     path("chip.png", views.chip),
     path("buildings", views.buildings),
+    path("forest3d", views.forest3d_scene),
     path("pipeline/search", views.pipeline_search),
     path("pipeline/run", views.pipeline_run),
     path("export/alerts.geojson", views.export_alerts),

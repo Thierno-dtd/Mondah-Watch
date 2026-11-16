@@ -60,6 +60,7 @@ export function Limits({ meta }: { meta: Meta }) {
         <li><strong>Classification imparfaite.</strong> La carte d'occupation du sol est entraînée sur WorldCover 2021, qui a ses propres erreurs et précède le radar. Le bâti et la végétation basse sont souvent confondus.</li>
         <li><strong>Candidats, pas déforestation confirmée.</strong> Chaque alerte reste candidate tant qu'une personne ne l'a pas confirmée. La précision estimée du tableau de bord ne porte que sur les alertes vérifiées, qui ne forment pas un échantillon aléatoire sauf si elles ont été tirées au hasard.</li>
         <li><strong>Zones.</strong> Les limites viennent d'OpenStreetMap et ne sont pas officielles. La frange urbaine est une bande de 3 km dérivée de la limite de Libreville, pas une unité administrative.</li>
+        <li><strong>Vues 3D.</strong> Le relief est exagéré à la demande ; c'est l'altitude du terrain, pas la hauteur des arbres. La hauteur de canopée de Forest 3D provient d'images d'environ 2018 à 2020, antérieures aux dates radar ; elle est moyennée sur un échantillon systématique du produit à 1 m. Seuls les bâtiments OpenStreetMap qui portent une hauteur ou un nombre d'étages (437 sur environ 107 000 emprises au centre de Libreville) sont extrudés, à raison de 3 m par étage. Les volumes des alertes sont un repère visuel proportionnel à la baisse de HV, ni une hauteur physique ni un volume de bois.</li>
         <li><strong>Scénario futur.</strong> L'indice de pression est exploratoire : ses poids et distances sont choisis, non ajustés, et il décrit une exposition, pas une perte. Trois dates ne permettent pas de prévision ; les horizons supérieurs aux 120 jours observés sont signalés. Les scénarios ne sont jamais enregistrés et n'alimentent jamais les alertes ni les statistiques.</li>
         <li><strong>Fonds de carte.</strong> La mosaïque Sentinel-2 cloudless 2023, le relief et les couches WorldCover servent de contexte visuel ; ils ne sont pas des observations NISAR et ne datent pas des mêmes jours.</li>
       </ul>
@@ -85,6 +86,8 @@ export function Data({ meta }: { meta: Meta }) {
         <li><strong>OpenStreetMap</strong>, © contributeurs OpenStreetMap, ODbL : routes (masque de forêt stable), limites des zones, fond de carte et libellés (via OpenFreeMap et OpenMapTiles).</li>
         <li><strong>Sentinel-2 cloudless 2023</strong> par EOX IT Services GmbH (données Copernicus Sentinel 2023 modifiées), CC BY-NC-SA 4.0 : fond de carte satellite, contexte visuel uniquement.</li>
         <li><strong>AWS Terrain Tiles</strong> (Mapzen ; SRTM, GMTED2010, ETOPO1) : relief ombré.</li>
+        <li><strong>Meta / World Resources Institute High Resolution Canopy Height Maps</strong> v1 (Tolan et al. 2024), 1 m, CC BY 4.0 : hauteur de canopée dans Forest 3D (images d'environ 2018 à 2020, calibrées avec le lidar GEDI).</li>
+        <li><strong>Bâtiments OpenStreetMap</strong> portant une hauteur ou un nombre d'étages : bâtiments extrudés de la vue 3D.</li>
         <li><strong>NASA GIBS</strong>, Harmonized Landsat and Sentinel-2 (HLS) L30 et S30 Nadir BRDF-Adjusted Reflectance : images optiques pour la validation.</li>
         <li><strong>Copernicus DEM</strong> (via le MNT NISAR v1.2) est utilisé par le producteur NISAR pour la correction de terrain ; il n'est pas retraité ici.</li>
       </ul>

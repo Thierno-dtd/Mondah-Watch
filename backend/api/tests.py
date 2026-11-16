@@ -55,3 +55,33 @@ class ValidationApiTests(TestCase):
 
     def test_unknown_alert_is_404(self):
         self.assertEqual(self.post("NOPE", "confirmed").status_code, 404)
+
+
+class Forest3DTests(TestCase):
+    def setUp(self):
+        from science.config import REFERENCE_DIR
+        if not (REFERENCE_DIR / "canopy_height_60m.tif").exists() or not (REFERENCE_DIR / "dem_60m.tif").exists():
+            self.skipTest("canopy or terrain grid not built (python -m science.canopy)")
+        make_alert("F1", 0.9)
+
+    def test_study_area_scene_is_bounded_and_plausible(self):
+        from science.config import BBOX
+        from .forest3d import MAX_CELLS
+        r = self.client.get("/api/forest3d?zone=study-area")
+        self.assertEqual(r.status_code, 200)
+        d = r.json()
+        pts = d["points"]
+        self.assertTrue(0 < len(pts) <= MAX_CELLS)
+        for lon, lat, elev, h, cls, change in pts:
+            self.assertTrue(BBOX[0] <= lon <= BBOX[2] and BBOX[1] <= lat <= BBOX[3])
+            self.assertIn(cls, (0, 1, 2))
+            self.assertIn(change, (0, 1, 2))
+            if h is not None:
+                self.assertTrue(0 <= h <= 80)
+            if cls == 0:
+                self.assertNotEqual(change, 0)
+        self.assertEqual(d["stats"]["alerts"], 1)
+        self.assertGreaterEqual(d["cell_m"], 60)
+
+    def test_unknown_zone_is_404(self):
+        self.assertEqual(self.client.get("/api/forest3d?zone=nowhere").status_code, 404)

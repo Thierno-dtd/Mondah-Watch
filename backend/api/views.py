@@ -441,3 +441,15 @@ def buildings(request):
         return JsonResponse(osm_buildings_with_height())
     except Exception as e:  # Overpass unreachable: the 3D view falls back to flat footprints
         return _bad(f"Buildings unavailable: {type(e).__name__}", 503, "buildingsUnavailable")
+
+
+@api_view(["GET"])
+def forest3d_scene(request):
+    from . import forest3d
+    slug = request.GET.get("zone", "mondah")
+    try:
+        return JsonResponse(forest3d.scene(slug))
+    except Zone.DoesNotExist:
+        raise Http404
+    except forest3d.Forest3DUnavailable as e:
+        return _bad(str(e), 503, "forest3dUnavailable")

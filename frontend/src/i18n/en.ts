@@ -5,7 +5,7 @@ export const en = {
     tag: "NISAR L-band · track 94 · frame 88 · descending", startBackend: "Start the backend, then retry:",
     leftRail: "Map, layers and dates", rightRail: "Alerts", loadingLayers: "Loading layers…",
   },
-  nav: { sections: "Sections", map: "Map", dashboard: "Dashboard", pipeline: "Pipeline", method: "Method", limits: "Limits", data: "Data & credits", ai: "AI use" },
+  nav: { sections: "Sections", map: "Map", forest3d: "Forest 3D", dashboard: "Dashboard", pipeline: "Pipeline", method: "Method", limits: "Limits", data: "Data & credits", ai: "AI use" },
   errors: {
     fileType: "Use a .geojson, .json or .kml file (KMZ archives are not read).", badJson: "The file is not valid JSON.",
     api: {
@@ -199,6 +199,21 @@ export const en = {
     notes: "Relief is terrain elevation, not tree height. Alert volumes are proportional to the HV drop (25 m per dB): a visual cue, not a physical height or a wood volume.",
     overview: "Overview of the study area", howto: "Rotate: right-click drag, Ctrl + drag, two-finger twist, or the compass. Tilt: right-click drag up and down.",
     terrainError: "The relief could not be loaded; back to the 2D map.",
+  },
+  f3d: {
+    loadingModule: "Loading the Forest 3D module…", aria: "Forest 3D scene", title: "Forest 3D", zone: "Zone", aerial: "Aerial view", close: "Close view",
+    date: "Radar date", stage0: "First acquisition: no change detected yet.", stage1: "Persistent changes (appeared between July and September) are shown.",
+    stage2: "Persistent changes and recent ones (September to October only) are shown.",
+    vscale: "Canopy height exaggeration", terrain: "Relief exaggeration",
+    show: { forest: "Forest", mangrove: "Mangrove", change: "Candidate changes", radar: "Radar HV drape" },
+    loading: "Building the scene…", forest: "Forest", mangrove: "Mangrove", forestH: "Forest canopy height, mean / p90", mangroveH: "Mangrove canopy height, mean / p90",
+    changeCells: "Cells with change (persistent / recent)", alerts: "Alerts touching the zone", elevation: "Ground elevation", cell: "Cell size",
+    picked: "Selected cell", class: "Radar class", canopy: "Canopy height", ground: "Ground elevation", changeLbl: "Change",
+    legendTitle: "Forest 3D legend", legendForest: "forest, canopy height 0 to 35 m", legendMangrove: "mangrove, canopy height 0 to 35 m",
+    legendChange: "Candidate change: persistent, recent (shown as gaps at ground level)",
+    caveat: "Column height = canopy height × {{v}}; relief × {{tx}}. Canopy comes from 2018–2020 imagery: a red gap may sit where trees were measured then. A red cell is a radar candidate change, not a measured loss of height or wood volume.",
+    sources: "Canopy: Meta/WRI High Resolution Canopy Height Maps (CC BY 4.0), systematic sample of the 1 m product. Relief: AWS Terrain Tiles. Classes and changes: Mondah Watch (NISAR).",
+    noWebgl: "This browser has no WebGL2, which Forest 3D needs.", back2d: "Back to the 2D map",
   },
   strip: {
     aria: "Time: real observations, latest observation and hypothetical future", real: "Real observations", future: "Hypothetical horizons, square-root time scale",

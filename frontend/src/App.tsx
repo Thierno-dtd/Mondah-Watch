@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, getJSON, type AlertFeature, type Meta, type ZoneCollection } from "./api";
 import { MapView, type RadarView } from "./components/MapView";
 import { LayerPanel } from "./components/LayerPanel";
@@ -34,12 +34,15 @@ function toGeometry(gj: GeoJSON.GeoJSON): GeoJSON.Geometry | null {
   return gj as GeoJSON.Geometry;
 }
 
-type View = "map" | "dashboard" | "pipeline" | PageKey;
+const Forest3D = lazy(() => import("./components/Forest3D"));
+
+type View = "map" | "dashboard" | "pipeline" | "forest3d" | PageKey;
 
 function viewFromHash(): View {
   const h = window.location.hash;
   if (h.startsWith("#/dashboard")) return "dashboard";
   if (h.startsWith("#/pipeline")) return "pipeline";
+  if (h.startsWith("#/forest3d")) return "forest3d";
   const p = PAGES.find((x) => h.startsWith(`#/${x.key}`));
   return p ? p.key : "map";
 }
@@ -291,6 +294,7 @@ export default function App() {
         <h1 className="brand cond">Mondah Watch</h1>
         <nav aria-label={t("nav.sections")} className="top-nav">
           <a href="#/map" aria-current={view === "map" ? "page" : undefined}>{t("nav.map")}</a>
+          <a href="#/forest3d" aria-current={view === "forest3d" ? "page" : undefined}>{t("nav.forest3d")}</a>
           <a href="#/dashboard" aria-current={view === "dashboard" ? "page" : undefined}>{t("nav.dashboard")}</a>
           <a href="#/pipeline" aria-current={view === "pipeline" ? "page" : undefined}>{t("nav.pipeline")}</a>
           {PAGES.map((p) => <a key={p.key} href={`#/${p.key}`} aria-current={view === p.key ? "page" : undefined}>{t(`nav.${p.key}`)}</a>)}
@@ -299,7 +303,12 @@ export default function App() {
         <p className="top-tag num">{t("app.tag")}</p>
       </header>
 
-      {m && view !== "map" && view !== "dashboard" && view !== "pipeline" && <Page page={view} meta={m} />}
+      {m && view !== "map" && view !== "dashboard" && view !== "pipeline" && view !== "forest3d" && <Page page={view} meta={m} />}
+      {view === "forest3d" && m && (
+        <Suspense fallback={<main className="dash"><p className="loading-block" role="status">{t("f3d.loadingModule")}</p></main>}>
+          <Forest3D zones={zones} acquisitions={m.acquisitions} />
+        </Suspense>
+      )}
       {view === "pipeline" && <Pipeline />}
       {view === "dashboard" && (
         <Dashboard onZone={(slug) => { setFilters((f) => ({ ...f, zone: slug })); window.location.hash = "#/map"; }} />
