@@ -7,6 +7,8 @@ import { Dashboard } from "./components/Dashboard";
 import { AreaPanel, PointPanel, type AreaResult, type PointResult } from "./components/Inspect";
 import { kml as kmlToGeoJSON } from "@tmcw/togeojson";
 import { PAGES, Page, type PageKey } from "./components/Pages";
+import { ContextPanel, loadContext, saveContext } from "./components/ContextPanel";
+import { CONTEXT_DEFAULT, type Context } from "./mapstyle";
 import { Pipeline } from "./components/Pipeline";
 import { CurrentPanel, HistoricalPanel, MapLegend, ModeBar, SCENARIO_DEFAULT, ScenarioPanel, TimeStrip, scenarioQuery, type Mode, type ScenarioMeta, type ScenarioState } from "./components/Explorer";
 import { Columns2, Expand, Rows2, Shrink, RotateCcw } from "lucide-react";
@@ -83,6 +85,8 @@ export default function App() {
   const [areaName, setAreaName] = useState("");
   const [areaGeom, setAreaGeom] = useState<GeoJSON.Geometry | null>(null);
   const [mode, setMode] = useState<Mode>("current");
+  const [ctx, setCtx] = useState<Context>(() => loadContext(CONTEXT_DEFAULT));
+  useEffect(() => { saveContext(ctx); }, [ctx]);
   const [swipeDir, setSwipeDir] = useState<"vertical" | "horizontal">("vertical");
   const [swipeReset, setSwipeReset] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
@@ -286,6 +290,7 @@ export default function App() {
       <aside className="rail rail-left" aria-label="Layers and dates" hidden={view !== "map"}>
         {m ? (
           <>
+            <ContextPanel ctx={ctx} onCtx={setCtx} specs={{ ...m.context_layers, alerts: m.layers.alerts }} radarLocked={mode === "historical"} />
             <LayerPanel layers={m.layers} layer={layer} onLayer={setLayer} opacity={opacity} onOpacity={setOpacity} pairs={m.pairs} pair={pair} onPair={setPair} />
             {mode === "historical" && <HistoricalPanel meta={m} known={m.known_passes ?? []} before={before} after={after} onBefore={setBefore} onAfter={setAfter} />}
             {mode === "current" && <CurrentPanel meta={m} />}
@@ -357,12 +362,13 @@ export default function App() {
             columns={columns}
             threeD={mode === "future" && scn.threeD}
             showAlerts={mode !== "future" || scn.showAlerts}
+            context={mode === "historical" ? { ...ctx, radar: true } : ctx}
           />
         )}
         {tileError && <p className="map-error" role="alert">{tileError}</p>}
         {m && spec && (
           <MapLegend mode={mode} layerLabel={spec.label} layerStops={spec.stops} layerRange={spec.range} layerUnit={spec.unit}
-            before={before} after={after} latest={latest} scn={scn} />
+            before={before} after={after} latest={latest} scn={scn} ctx={ctx} ctxSpecs={m.context_layers ?? {}} changeSpec={m.layers.alerts} />
         )}
         {m && (
           <TimeStrip acquisitions={m.acquisitions} mode={mode} before={before} after={after} latest={latest}

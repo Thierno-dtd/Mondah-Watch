@@ -5,6 +5,7 @@ import { ColumnLayer } from "@deck.gl/layers";
 import type { AlertFeature, ZoneCollection } from "../api";
 import { tileUrl } from "../api";
 import { LEVEL_COLORS, LEVEL_THRESHOLDS } from "../levels";
+import { applyContext, buildStyle, confidenceExpr, levelExpr as lvlExpr, type Context } from "../mapstyle";
 import { shortDate } from "../levels";
 
 export type RadarView = { layer: string; key: string };
@@ -34,6 +35,7 @@ type Props = {
   columns: { points: [number, number, number][]; cellM: number } | null;
   threeD: boolean;
   showAlerts: boolean;
+  context: Context;
 };
 
 export const BUPU = ["#f7fcfd", "#e0ecf4", "#bfd3e6", "#9ebcda", "#8c96c6", "#8c6bb1", "#88419d", "#810f7c", "#4d004b"];
@@ -79,47 +81,23 @@ function geomBbox(g: GeoJSON.Geometry): [number, number, number, number] {
   return b;
 }
 
-const BASE_ATTR =
-  '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · NISAR L2 GCOV: NASA/JPL, ISRO, ASF DAAC · WorldCover 2021: ESA';
-
 function levelExpr(): maplibregl.ExpressionSpecification {
-  return [
-    "case",
-    [">=", ["get", "confidence"], LEVEL_THRESHOLDS.high], LEVEL_COLORS.high,
-    [">=", ["get", "confidence"], LEVEL_THRESHOLDS.medium], LEVEL_COLORS.medium,
-    LEVEL_COLORS.low,
-  ];
+  return lvlExpr(LEVEL_COLORS, LEVEL_THRESHOLDS.high, LEVEL_THRESHOLDS.medium);
 }
 
 function baseStyle(view: RadarView, opacity: number): StyleSpecification {
-  return {
-    version: 8,
-    sources: {
-      base: {
-        type: "raster",
-        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        attribution: BASE_ATTR,
-        maxzoom: 19,
+  const st = buildStyle(tileUrl(view.layer, view.key), opacity);
+  st.layers.push(
+    { id: "alerts-fill", type: "fill", source: "alerts", minzoom: 11, paint: { "fill-color": levelExpr(), "fill-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.45, 14, 0.08] } },
+    {
+      id: "alerts-line", type: "line", source: "alerts", minzoom: 11,
+      paint: {
+        "line-color": ["case", ["boolean", ["feature-state", "selected"], false], "#111111", levelExpr()],
+        "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 2.5, 1.25],
       },
-      radar: { type: "raster", tiles: [tileUrl(view.layer, view.key)], tileSize: 256, minzoom: 7, maxzoom: 16, bounds: [9.2, 0.1, 9.8, 0.8] },
-      zones: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-      alerts: { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "id" },
     },
-    layers: [
-      { id: "base", type: "raster", source: "base", paint: { "raster-saturation": -1, "raster-contrast": -0.25, "raster-brightness-min": 0.15 } },
-      { id: "radar", type: "raster", source: "radar", paint: { "raster-opacity": opacity, "raster-resampling": "linear", "raster-fade-duration": 120 } },
-      { id: "zones-line", type: "line", source: "zones", paint: { "line-color": "#111111", "line-width": 1, "line-dasharray": [3, 2], "line-opacity": 0.85 } },
-      { id: "alerts-fill", type: "fill", source: "alerts", minzoom: 11, paint: { "fill-color": levelExpr(), "fill-opacity": ["interpolate", ["linear"], ["zoom"], 11, 0.45, 14, 0.08] } },
-      {
-        id: "alerts-line", type: "line", source: "alerts", minzoom: 11,
-        paint: {
-          "line-color": ["case", ["boolean", ["feature-state", "selected"], false], "#111111", levelExpr()],
-          "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 2.5, 1.25],
-        },
-      },
-    ],
-  };
+  );
+  return st;
 }
 
 function centroids(alerts: AlertFeature[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
@@ -352,10 +330,8 @@ export function MapView(p: Props) {
   useEffect(() => { setSeam(50); }, [p.swipe.resetKey, p.swipe.orientation]);
 
   useEffect(() => {
-    for (const m of live()) {
-      for (const id of ["alerts-fill", "alerts-line", "alerts-point"]) if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", p.showAlerts ? "visible" : "none");
-    }
-  }, [loaded.a, loaded.b, p.showAlerts]);
+    for (const m of live()) applyContext(m, p.context, p.showAlerts, { level: levelExpr(), confidence: confidenceExpr() });
+  }, [loaded.a, loaded.b, p.showAlerts, p.context]);
 
   useEffect(() => {
     const a = maps.current.a;
@@ -392,7 +368,7 @@ export function MapView(p: Props) {
         material: { ambient: 0.6, diffuse: 0.5, shininess: 8 }, pickable: false,
       }));
     }
-    if (p.threeD && p.showAlerts) {
+    if (p.threeD && p.showAlerts && p.context.alerts) {
       layers.push(new ColumnLayer<AlertFeature>({
         id: "alert-columns", data: p.alerts, diskResolution: 12, radius: 90, extruded: true,
         getPosition: (d) => [d.properties.lon, d.properties.lat], getElevation: (d) => Math.abs(d.properties.hv_drop_db) * 900,
@@ -404,7 +380,7 @@ export function MapView(p: Props) {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (p.threeD) { a.dragRotate.enable(); a.easeTo({ pitch: 55, bearing: -18, duration: reduce ? 0 : 900 }); }
     else { a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 600 }); a.dragRotate.disable(); }
-  }, [loaded.a, p.threeD, p.columns, p.alerts, p.showAlerts]);
+  }, [loaded.a, p.threeD, p.columns, p.alerts, p.showAlerts, p.context.alerts]);
 
   const comparing = p.secondary !== null;
   const vertical = p.swipe.orientation === "vertical";

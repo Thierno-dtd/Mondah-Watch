@@ -41,6 +41,7 @@ export type Meta = {
     params: Record<string, number | string>;
   };
   bbox: [number, number, number, number];
+  context_layers: Record<string, LayerSpec>;
   known_passes: { date: string; stage: string; polarization: string; usable: boolean; reason: string; local: boolean }[];
 };
 

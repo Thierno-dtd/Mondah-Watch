@@ -60,7 +60,9 @@ def meta(request):
     return JsonResponse({
         "acquisitions": acq,
         "pairs": pairs,
-        "layers": {k: layers.legend(k) for k in layers.LAYERS if k != "classification" or (PROCESSED_DIR / "classification.tif").exists()},
+        "layers": {k: layers.legend(k) for k in layers.LAYERS
+                   if not layers.LAYERS[k].get("context") and (k != "classification" or (PROCESSED_DIR / "classification.tif").exists())},
+        "context_layers": {k: layers.legend(k) for k in layers.LAYERS if layers.LAYERS[k].get("context")},
         "summary": {k: summary.get(k) for k in ("harmonisation", "thresholds", "alerts", "water_area_km2",
                                                   "valid_area_km2", "persistent_area_ha", "recent_area_ha",
                                                   "roads", "params")},

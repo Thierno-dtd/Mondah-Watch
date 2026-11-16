@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, RotateCcw } from "lucide-react";
-import type { Acquisition, Meta } from "../api";
+import type { Acquisition, LayerSpec, Meta } from "../api";
+import { CONFIDENCE_RAMP, LC_KEYS, type Context } from "../mapstyle";
 import { getJSON } from "../api";
 import { daysBetween, fmt, shortDate, signed } from "../levels";
 import { Module } from "./Module";
@@ -258,27 +259,57 @@ export function ScenarioPanel({ meta, state, onState, lastDate }: { meta: Scenar
 
 const PUOR = ["#7f3b08", "#b35806", "#e08214", "#fdb863", "#f7f7f7", "#b2abd2", "#8073ac", "#542788", "#2d004b"];
 
-export function MapLegend({ mode, layerLabel, layerStops, layerRange, layerUnit, before, after, latest, scn }: {
+export function MapLegend({ mode, layerLabel, layerStops, layerRange, layerUnit, before, after, latest, scn, ctx, ctxSpecs, changeSpec }: {
   mode: Mode; layerLabel: string; layerStops?: string[]; layerRange?: [number, number]; layerUnit: string;
-  before: string; after: string; latest: string; scn: ScenarioState;
+  before: string; after: string; latest: string; scn: ScenarioState; ctx: Context; ctxSpecs: Record<string, LayerSpec>; changeSpec?: LayerSpec;
 }) {
   const ramp = layerStops ? `linear-gradient(90deg, ${layerStops.join(",")})` : undefined;
+  const radarOn = ctx.radar || mode === "historical";
+  const alertsOn = ctx.alerts && (mode !== "future" || scn.showAlerts);
+  const lcOn = LC_KEYS.filter((k) => ctx.lc[k]);
   return (
     <aside className={`maplegend ${mode === "future" ? "maplegend-hypo" : ""}`} aria-label="Map legend">
       <p className="ml-title">{mode === "future" ? "Real data and hypothetical scenario" : "Real observations"}</p>
-      <div className="ml-row">
-        <span className="ml-key ml-real" aria-hidden="true" />
-        <span>
-          {mode === "historical" ? <>NISAR {layerLabel}: <strong className="num">{shortDate(before)}</strong> | <strong className="num">{shortDate(after)}</strong></>
-            : <>NISAR {layerLabel}, latest observation <strong className="num">{shortDate(latest)}</strong></>}
-        </span>
-      </div>
-      {ramp && layerRange && (
-        <div className="ml-ramp"><span className="ml-bar" style={{ background: ramp }} /><span className="num">{layerRange[0]} to {layerRange[1]} {layerUnit}</span></div>
+      {ctx.base !== "none" && (
+        <div className="ml-row"><span className={`ml-key ${ctx.base === "satellite" ? "ml-sat" : "ml-vec"}`} aria-hidden="true" />
+          <span>{ctx.base === "satellite" ? "Optical mosaic, Sentinel-2 cloudless 2023 (EOX), background only" : "OpenStreetMap map, background only"}</span></div>
       )}
-      {(mode !== "future" || scn.showAlerts) && (
-        <div className="ml-row"><span className="ml-key ml-alerts" aria-hidden="true"><i style={{ background: "#e60012" }} /><i style={{ background: "#f0a202" }} /><i style={{ background: "#2a78d6" }} /></span><span>Candidate change alerts (real): high, medium, low</span></div>
+      {ctx.hillshade && <div className="ml-row"><span className="ml-key ml-relief" aria-hidden="true" /><span>Shaded relief, AWS Terrain Tiles</span></div>}
+      {lcOn.map((k) => {
+        const sp = ctxSpecs[k];
+        const cols = sp?.colors ? [...new Set(Object.values(sp.colors))] : [];
+        return (
+          <div className="ml-row" key={k}>
+            <span className="ml-key ml-multi" aria-hidden="true">{cols.map((c) => <i key={c} style={{ background: c }} />)}</span>
+            <span>{sp?.label ?? k}, ESA WorldCover 2021</span>
+          </div>
+        );
+      })}
+      {radarOn && (
+        <>
+          <div className="ml-row">
+            <span className="ml-key ml-real" aria-hidden="true" />
+            <span>
+              {mode === "historical" ? <>NISAR {layerLabel}: <strong className="num">{shortDate(before)}</strong> | <strong className="num">{shortDate(after)}</strong></>
+                : <>NISAR {layerLabel}, latest observation <strong className="num">{shortDate(latest)}</strong></>}
+            </span>
+          </div>
+          {ramp && layerRange && (
+            <div className="ml-ramp"><span className="ml-bar" style={{ background: ramp }} /><span className="num">{layerRange[0]} to {layerRange[1]} {layerUnit}</span></div>
+          )}
+        </>
       )}
+      {ctx.changes && changeSpec?.colors && (
+        <div className="ml-row"><span className="ml-key ml-multi" aria-hidden="true"><i style={{ background: changeSpec.colors["1"] }} /><i style={{ background: changeSpec.colors["2"], opacity: 0.45 }} /></span>
+          <span>Changes detected: persistent, recent only</span></div>
+      )}
+      {alertsOn && ctx.alertStyle === "level" && (
+        <div className="ml-row"><span className="ml-key ml-multi" aria-hidden="true"><i style={{ background: "#e60012" }} /><i style={{ background: "#f0a202" }} /><i style={{ background: "#2a78d6" }} /></span><span>Candidate alerts (real): high, medium, low</span></div>
+      )}
+      {alertsOn && ctx.alertStyle === "confidence" && (
+        <div className="ml-ramp"><span className="ml-bar" style={{ background: `linear-gradient(90deg, ${CONFIDENCE_RAMP.join(",")})` }} /><span className="num">alert confidence 0 to 1</span></div>
+      )}
+      {ctx.zones && <div className="ml-row"><span className="ml-key ml-zone" aria-hidden="true" /><span>Analysis zones, OpenStreetMap boundaries</span></div>}
       {mode === "future" && (
         <>
           <div className="ml-row"><span className="ml-key ml-hypo" aria-hidden="true" /><span><strong>Hypothetical</strong>: +{scn.horizon}, intensity × {scn.intensity}, spread {scn.spread} m/month</span></div>

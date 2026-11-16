@@ -64,7 +64,7 @@ function describe(spec: LayerSpec): string {
 export function LayerPanel(p: Props) {
   const spec = p.layers[p.layer];
   return (
-    <Module title="Layers" id="layers">
+    <Module title="Radar layer" id="layers">
       <fieldset className="layer-list">
         <legend className="sr-only">Radar layer</legend>
         {LAYER_ORDER.filter((k) => p.layers[k]).map((k) => {

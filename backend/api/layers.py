@@ -14,7 +14,7 @@ from PIL import Image
 from rio_tiler.errors import TileOutsideBounds
 from rio_tiler.io import Reader
 
-from science.config import PROCESSED_DIR
+from science.config import PROCESSED_DIR, REFERENCE_DIR
 
 matplotlib.use("Agg")
 from matplotlib import colormaps  # noqa: E402
@@ -44,6 +44,17 @@ LAYERS = {
                        "categories": {"1": ["Forest", "#0b6b2e"], "2": ["Mangrove", "#3fbf9f"], "3": ["Built-up", "#c2185b"],
                                       "4": ["Water", "#2a78d6"], "5": ["Bare or low vegetation", "#e0a020"]},
                        "kind": "static"},
+    "lc_forest": {"label": "Forest cover", "file": "@ref/worldcover_2021_20m.tif", "unit": "", "quantity": "ESA WorldCover 2021, tree cover",
+                  "categories": {"10": ["Tree cover", "#0b6b2e"]}, "kind": "static", "context": True},
+    "lc_mangrove": {"label": "Mangroves", "file": "@ref/worldcover_2021_20m.tif", "unit": "", "quantity": "ESA WorldCover 2021, mangroves",
+                    "categories": {"95": ["Mangroves", "#3fbf9f"]}, "kind": "static", "context": True},
+    "lc_water": {"label": "Water and wetlands", "file": "@ref/worldcover_2021_20m.tif", "unit": "", "quantity": "ESA WorldCover 2021, water and herbaceous wetland",
+                 "categories": {"80": ["Permanent water", "#2a78d6"], "90": ["Herbaceous wetland", "#7fb3e6"]}, "kind": "static", "context": True},
+    "lc_urban": {"label": "Urban areas", "file": "@ref/worldcover_2021_20m.tif", "unit": "", "quantity": "ESA WorldCover 2021, built-up",
+                 "categories": {"50": ["Built-up", "#c2185b"]}, "kind": "static", "context": True},
+    "lc_bare": {"label": "Bare soil and low vegetation", "file": "@ref/worldcover_2021_20m.tif", "unit": "", "quantity": "ESA WorldCover 2021, bare, grass, shrub, crops",
+                "categories": {"60": ["Bare / sparse", "#e0a020"], "30": ["Grassland", "#e8c060"], "20": ["Shrubland", "#e8c060"], "40": ["Cropland", "#e8c060"]},
+                "kind": "static", "context": True},
     "alerts": {"label": "Candidate change", "file": "change/change_classes.tif", "unit": "", "quantity": "class",
                "classes": {"1": "Persistent HV drop (alert)", "2": "Recent HV drop (Sep to Oct only)"},
                "kind": "static"},
@@ -94,14 +105,14 @@ def render_tile(layer: str, key: str, z: int, x: int, y: int) -> bytes:
             rgba = np.dstack(chans + [np.where(valid, 255, 0).astype(np.uint8)])
             return _encode(rgba)
         if "categories" in spec:
-            path = PROCESSED_DIR / spec["file"]
+            path = (REFERENCE_DIR / spec["file"][5:]) if spec["file"].startswith("@ref/") else PROCESSED_DIR / spec["file"]
             if not path.exists():
                 return EMPTY_PNG
             d, v = _read(path, x, y, z, resampling="nearest")
             rgba = np.zeros(d.shape + (4,), np.uint8)
             for code, (_, hexcol) in spec["categories"].items():
                 rgb = tuple(int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
-                rgba[(d == int(code)) & v] = (*rgb, 255)
+                rgba[(d == int(code)) & v] = (*rgb, 200 if spec.get("context") else 255)
             return _encode(rgba)
         if layer == "alerts":
             d, v = _read(PROCESSED_DIR / spec["file"], x, y, z, resampling="nearest")
