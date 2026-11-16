@@ -213,7 +213,7 @@ export default function App() {
     return { layer, key: date };
   }, [spec, layer, pair, date, before, mode, latest]);
 
-  const secondary: RadarView | null = mode === "historical" && dateLayer ? { layer, key: after } : null;
+  const secondary: RadarView | null = mode === "historical" && dateLayer ? { layer, key: after } : mode === "future" ? primary : null;
   const scenarioOverlay = mode === "future" && scnMeta?.available && scnMeta.corners
     ? { url: `${window.location.origin}/api/scenario/image.png?${scenarioQuery(scn)}&hatch=${scn.hatch ? 1 : 0}&view=${scn.view}`, corners: scnMeta.corners, hatch: false } : null;
   const modeLabel = mode === "future"
@@ -323,7 +323,7 @@ export default function App() {
             <input type="file" accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml" className="sr-only"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ""; }} />
           </label>
-          {mode === "historical" && (
+          {(mode === "historical" || mode === "future") && (
             <>
               <button className="tool" onClick={() => setSwipeDir((d) => (d === "vertical" ? "horizontal" : "vertical"))} aria-label={`Divider orientation: ${swipeDir}. Switch`}>
                 {swipeDir === "vertical" ? <Columns2 size={14} strokeWidth={1.5} /> : <Rows2 size={14} strokeWidth={1.5} />}{swipeDir === "vertical" ? "Side by side" : "Top / bottom"}
@@ -350,7 +350,9 @@ export default function App() {
             onCursor={setCursor}
             onZoom={setZoom}
             onTileError={setTileError}
-            seamLabels={secondary ? [before, after] : null}
+            seamLabels={mode === "historical" && secondary ? [shortDate(before), shortDate(after)]
+              : mode === "future" ? [`Observed ${shortDate(latest)}`, `Hypothetical simulation +${scn.horizon}`] : null}
+            seamHypo={mode === "future"}
             drawing={drawing}
             onMapClick={(lon, lat) => inspectPoint(lon, lat)}
             onDrawn={(poly) => { setDrawing(false); analyse(poly, "Drawn polygon"); }}

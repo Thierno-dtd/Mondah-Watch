@@ -167,6 +167,7 @@ select:disabled { border-color: var(--g-200); color: var(--g-500); }
   font-size: var(--fs-s); font-weight: 700; padding: 2px 6px;
 }
 .seam-left { right: 6px; }
+.seam-tag-hypo { background: repeating-linear-gradient(135deg, #4d004b 0 6px, #6a1b6a 6px 12px); }
 .seam-right { left: 6px; }
 
 .maplibregl-ctrl-group { border-radius: 0 !important; box-shadow: none !important; border: var(--line-ink); }

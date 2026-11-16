@@ -6,7 +6,6 @@ import type { AlertFeature, ZoneCollection } from "../api";
 import { tileUrl } from "../api";
 import { LEVEL_COLORS, LEVEL_THRESHOLDS } from "../levels";
 import { applyContext, buildStyle, confidenceExpr, levelExpr as lvlExpr, type Context } from "../mapstyle";
-import { shortDate } from "../levels";
 
 export type RadarView = { layer: string; key: string };
 
@@ -24,6 +23,7 @@ type Props = {
   onZoom: (z: number) => void;
   onTileError: (msg: string | null) => void;
   seamLabels: [string, string] | null;
+  seamHypo?: boolean;
   drawing: boolean;
   onMapClick: (lon: number, lat: number) => void;
   onDrawn: (poly: GeoJSON.Polygon) => void;
@@ -217,7 +217,7 @@ export function MapView(p: Props) {
     a.on("zoom", () => cb.current.onZoom(a.getZoom()));
     a.once("style.load", () => cb.current.onZoom(a.getZoom()));
     const ov = new MapboxOverlay({ interleaved: false, layers: [] });
-    a.addControl(ov as unknown as maplibregl.IControl);
+    b.addControl(ov as unknown as maplibregl.IControl);
     overlay.current = ov;
     return () => {
       a.remove();
@@ -334,8 +334,8 @@ export function MapView(p: Props) {
   }, [loaded.a, loaded.b, p.showAlerts, p.context]);
 
   useEffect(() => {
-    const a = maps.current.a;
-    if (!a || !loaded.a) return;
+    const a = maps.current.b;
+    if (!a || !loaded.b) return;
     const sc = p.scenario;
     const src = a.getSource("scenario") as ImageSource | undefined;
     if (!sc) {
@@ -352,12 +352,13 @@ export function MapView(p: Props) {
       a.addLayer({ id: "scenario-hatch", type: "fill", source: "scenario-area", paint: { "fill-pattern": "hatch", "fill-opacity": 0.55 } }, "zones-line");
     }
     a.setLayoutProperty("scenario-hatch", "visibility", sc.hatch ? "visible" : "none");
-  }, [loaded.a, p.scenario?.url, p.scenario?.hatch]);
+  }, [loaded.b, p.scenario?.url, p.scenario?.hatch]);
 
   useEffect(() => {
     const a = maps.current.a;
+    const b = maps.current.b;
     const ov = overlay.current;
-    if (!a || !ov || !loaded.a) return;
+    if (!a || !b || !ov || !loaded.a || !loaded.b) return;
     const layers = [];
     if (p.threeD && p.columns) {
       layers.push(new ColumnLayer<[number, number, number]>({
@@ -378,9 +379,9 @@ export function MapView(p: Props) {
     }
     ov.setProps({ layers });
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (p.threeD) { a.dragRotate.enable(); a.easeTo({ pitch: 55, bearing: -18, duration: reduce ? 0 : 900 }); }
-    else { a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 600 }); a.dragRotate.disable(); }
-  }, [loaded.a, p.threeD, p.columns, p.alerts, p.showAlerts, p.context.alerts]);
+    if (p.threeD) { a.dragRotate.enable(); b.dragRotate.enable(); a.easeTo({ pitch: 55, bearing: -18, duration: reduce ? 0 : 900 }); }
+    else { a.easeTo({ pitch: 0, bearing: 0, duration: reduce ? 0 : 600 }); a.dragRotate.disable(); b.dragRotate.disable(); }
+  }, [loaded.a, loaded.b, p.threeD, p.columns, p.alerts, p.showAlerts, p.context.alerts]);
 
   const comparing = p.secondary !== null;
   const vertical = p.swipe.orientation === "vertical";
@@ -421,7 +422,7 @@ export function MapView(p: Props) {
       />
       {comparing && p.seamLabels && (
         <div className={`seam ${vertical ? "seam-v" : "seam-h"}`} style={vertical ? { left: `${seam}%` } : { top: `${seam}%` }}>
-          <span className="seam-tag seam-left num">{shortDate(p.seamLabels[0])}</span>
+          <span className="seam-tag seam-left num">{p.seamLabels[0]}</span>
           <div
             className="seam-handle"
             role="slider"
@@ -435,7 +436,7 @@ export function MapView(p: Props) {
             onKeyDown={onSeamKey}
             onPointerDown={onSeamDrag}
           />
-          <span className="seam-tag seam-right num">{shortDate(p.seamLabels[1])}</span>
+          <span className={`seam-tag seam-right num ${p.seamHypo ? "seam-tag-hypo" : ""}`}>{p.seamLabels[1]}</span>
         </div>
       )}
       {!ready && <div className="map-loading" role="status">Loading map…</div>}
