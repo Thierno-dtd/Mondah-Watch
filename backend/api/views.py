@@ -455,6 +455,40 @@ def forest3d_scene(request):
         return _bad(str(e), 503, "forest3dUnavailable")
 
 
+def _whatif_body(request):
+    from science import whatif
+    body = request.data if isinstance(request.data, dict) else {}
+    return whatif.parse(body)
+
+
+@api_view(["POST"])
+def whatif_run(request):
+    """Exploratory exposure under the user's assumptions. Computed on request, never stored."""
+    from science import whatif
+    if not (PROCESSED_DIR / "classification.tif").exists():
+        return _bad("The classification has not been run; built-up land is unknown.", 503, "scenarioUnavailable")
+    try:
+        return JsonResponse(whatif.run(_whatif_body(request)))
+    except whatif.HypothesisError as e:
+        return _bad(str(e), 400, e.code)
+
+
+@api_view(["POST"])
+def whatif_forest3d(request):
+    from science import whatif
+    from . import forest3d
+    try:
+        h = _whatif_body(request)
+        return JsonResponse({"zone": request.data.get("zone", "mondah"), "hypothetical": True,
+                             "values": forest3d.scenario_values(request.data.get("zone", "mondah"), h)})
+    except whatif.HypothesisError as e:
+        return _bad(str(e), 400, e.code)
+    except Zone.DoesNotExist:
+        raise Http404
+    except forest3d.Forest3DUnavailable as e:
+        return _bad(str(e), 503, "forest3dUnavailable")
+
+
 @api_view(["GET"])
 def time3d_scene(request):
     from . import forest3d

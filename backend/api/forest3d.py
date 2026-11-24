@@ -68,7 +68,7 @@ def zone_geometry(slug: str):
     return shape(z.geometry).intersection(box(*BBOX)), z.name
 
 
-def scene(slug: str) -> dict:
+def _select(slug: str) -> dict:
     g = grids(str((REFERENCE_DIR / "canopy_height_60m.tif").stat().st_mtime))
     geom, name = zone_geometry(slug)
     to_utm = Transformer.from_crs(4326, g["epsg"], always_xy=True)
@@ -93,6 +93,15 @@ def scene(slug: str) -> dict:
     tk = t * t.scale(k, k)
     rows, cols = np.where(np.isfinite(dem) & ((forest + mangrove >= 0.5) | (pers > 0) | (rec > 0)))
     xs, ys = tk * (cols + 0.5, rows + 0.5)
+    return {"g": g, "geom": geom, "name": name, "k": k, "t": t, "canopy": canopy, "dem": dem, "forest": forest, "mangrove": mangrove,
+            "pers": pers, "rec": rec, "rows": rows, "cols": cols, "xs": np.asarray(xs), "ys": np.asarray(ys), "cell_m": cell_m}
+
+
+def scene(slug: str) -> dict:
+    sel = _select(slug)
+    g, geom, name, k, t = sel["g"], sel["geom"], sel["name"], sel["k"], sel["t"]
+    canopy, dem, forest, mangrove, pers, rec = sel["canopy"], sel["dem"], sel["forest"], sel["mangrove"], sel["pers"], sel["rec"]
+    rows, cols, xs, ys, cell_m = sel["rows"], sel["cols"], sel["xs"], sel["ys"], sel["cell_m"]
     lon, lat = Transformer.from_crs(g["epsg"], 4326, always_xy=True).transform(xs, ys)
     cls = np.where(mangrove[rows, cols] > forest[rows, cols], MANGROVE, np.where(forest[rows, cols] + mangrove[rows, cols] >= 0.5, FOREST, 0))
     change = np.where(pers[rows, cols] > 0, 1, np.where(rec[rows, cols] > 0, 2, 0))
@@ -193,3 +202,13 @@ def time_scene(slug: str) -> dict:
         "columns": ["lon", "lat", "ground_m", "class (1 persistent, 2 recent)", "hv_diff_12_db", "hv_diff_23_db", "hv_diff_13_db",
                     "share_below_t12", "share_below_t23", "share_below_t13", "changed_px (20 m)", "alert index"],
     }
+
+
+def scenario_values(slug: str, hypothesis) -> list:
+    """What-if index at each Forest 3D cell centre, in the order of scene(slug)['points']."""
+    from science import whatif
+    from science.pressure import _key, inputs
+    sel = _select(slug)
+    if sel["g"]["epsg"] != inputs(_key())["epsg"]:
+        raise Forest3DUnavailable("Canopy and pressure grids do not share a projection")
+    return whatif.sample(hypothesis, sel["xs"], sel["ys"])

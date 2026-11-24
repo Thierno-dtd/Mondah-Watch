@@ -98,9 +98,28 @@ export function errorText(e: unknown, t: T): string {
 }
 
 export async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
+  return request<T>(url, { signal });
+}
+
+/** Django's CSRF token, read from its cookie (only set once a session exists). */
+export function csrfToken(): string {
+  const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+export async function sendJSON<T>(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown, signal?: AbortSignal): Promise<T> {
+  const isForm = body instanceof FormData;
+  return request<T>(url, {
+    method, signal, credentials: "same-origin",
+    headers: { ...(isForm || body === undefined ? {} : { "Content-Type": "application/json" }), "X-CSRFToken": csrfToken() },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+  });
+}
+
+async function request<T>(url: string, init: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { signal });
+    res = await fetch(url, { credentials: "same-origin", ...init });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
     throw new ApiError(url, null, "unreachable");
@@ -114,6 +133,7 @@ export async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> 
     }
     throw new ApiError(url, res.status, body.code ?? "status", body.error);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 

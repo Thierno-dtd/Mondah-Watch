@@ -108,6 +108,7 @@ def inputs(cache_key: str = "") -> dict:
     corners = [list(map(lambda v: round(v, 6), to_wgs.transform(x, y))) for x, y in corners_xy]
     return {
         "d": {"road": dist(road), "built": dist(built), "change": dist(chg)},
+        "masks": {"road": road, "built": built, "change": chg},
         "susceptible": susceptible, "mangrove": mangrove_share >= 0.5,
         "transform": t, "epsg": epsg, "corners": corners, "shape": susceptible.shape,
         "counts": {"road_cells": int(road.sum()), "built_cells": int(built.sum()), "change_cells": int(chg.sum())},
@@ -119,14 +120,29 @@ def _key() -> str:
     return str(p.stat().st_mtime) if p.exists() else ""
 
 
-def index(sc: Scenario) -> np.ndarray:
-    """Pressure in [0, 1] on susceptible cells, NaN elsewhere."""
+def distances(extra: dict | None = None) -> dict:
+    """Distances (m) to each source, with hypothetical sources (100 m boolean masks) added."""
+    inp = inputs(_key())
+    if not extra:
+        return inp["d"]
+    out = dict(inp["d"])
+    for k, m in extra.items():
+        if m is not None and m.any():
+            src = inp["masks"][k] | m
+            out[k] = (distance_transform_edt(~src) * CELL_M).astype(np.float32)
+    return out
+
+
+def index(sc: Scenario, extra: dict | None = None, lambda_scale: float = 1.0) -> np.ndarray:
+    """Pressure in [0, 1] on susceptible cells, NaN elsewhere. `extra` adds hypothetical road or
+    built-up cells; `lambda_scale` multiplies every λ0 (used only for the sensitivity range)."""
     sc.validate()
     inp = inputs(_key())
+    d = distances(extra)
     total = np.zeros(inp["shape"], np.float32)
     for k, w in sc.weights().items():
-        lam = LAMBDA0[k] + sc.spread_m_per_month * sc.horizon_days / 30.0
-        total += w * np.exp(-inp["d"][k] / lam)
+        lam = LAMBDA0[k] * lambda_scale + sc.spread_m_per_month * sc.horizon_days / 30.0
+        total += w * np.exp(-d[k] / lam)
     p = np.clip(sc.intensity * total, 0, 1)
     return np.where(inp["susceptible"], p, np.nan).astype(np.float32)
 

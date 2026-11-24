@@ -1,3 +1,4 @@
+
 # Raw NISAR products (~1.9 GB each) and everything derived from them
 data/raw/
 data/processed/
@@ -17,6 +18,8 @@ dist/
 
 # Local secrets and databases
 .env
+.env.*
+!.env.example
 .netrc
 *.sqlite3
 
@@ -25,4 +28,5 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
 
